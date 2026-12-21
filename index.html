@@ -737,6 +737,97 @@ function buildTips(){
   return tips.slice(0,6);
 }
 
+/* ---------- Suggested workout (built only when you ask for one) ---------- */
+// Defaults: 5 exercises, plus your usual cardio warm-up if you log one. Sets follow what you did last time (2 to 5, otherwise 3).
+const SUGGEST_COUNT=5,SUGGEST_SETS=3;
+let suggestion=null,suggestTurn=0;
+// Every exercise you have logged with at least one set, with its main area and when you last did it.
+function loggedExercises(){
+  const out={};
+  state.sessions.forEach(s=>(s.exercises||[]).forEach(ex=>{
+    if(!ex.name||!(ex.sets||[]).length)return;
+    const g=areaOf(ex);if(!g)return;
+    const o=out[ex.name]||(out[ex.name]={name:ex.name,g,last:s.date,count:0,timed:!!ex.timed});
+    if(s.date>o.last)o.last=s.date;
+    o.count++;
+  }));
+  return Object.values(out);
+}
+function kgStep(kg){return kg>=20?2.5:1;}
+// Target for one exercise, taken from the last time you did it.
+function suggestTarget(name){
+  const h=exerciseHistory(name)[0];if(!h)return null;
+  const ex=h.ex,t=h.top,n=(ex.sets||[]).length,sets=n>=2&&n<=5?n:SUGGEST_SETS;
+  const lastText="Last time ("+fmtDate(h.date)+"): "+ex.sets.map(fmtSet).join(", ");
+  if(ex.timed){
+    const secs=Math.max(10,Math.ceil((t.secs+5)/5)*5);
+    return {timed:true,sets,kg:t.kg||0,reps:0,secs,plan:sets+" × "+fmtSecs(secs)+" hold"+(t.kg?" with "+t.kg+" kg":""),why:"5 seconds longer than your best hold last time.",lastText};
+  }
+  let kg=t.kg||0,reps=t.reps||8,why;
+  if(kg>0&&reps>=12){kg=Math.round((kg+kgStep(kg))*10)/10;reps=8;why="You reached 12 or more reps, so the weight goes up a step.";}
+  else{reps=reps+1;why=kg>0?"Same weight as last time, one more rep.":"One more rep than last time.";}
+  return {timed:false,sets,kg,reps,secs:0,plan:sets+" × "+reps+(kg>0?" at "+kg+" kg":" reps"),why,lastText};
+}
+function buildSuggestion(turn){
+  const all=loggedExercises();
+  const pool=all.filter(e=>e.g!=="Cardio & conditioning"&&e.g!=="Mobility & stretching");
+  if(!pool.length)return {none:true};
+  const last=lastByGroup(),days=g=>last[g]?daysSince(last[g]):999;
+  // Areas you train, longest since first. Smaller areas count at half, as the Today page treats them.
+  let areas=[...new Set(pool.map(e=>e.g))].map(g=>({g,d:days(g),score:MAIN_GROUPS.includes(g)?days(g):days(g)/2}));
+  // Rest areas you trained today or yesterday, unless there's nothing else.
+  const rested=areas.filter(a=>a.d>=2);if(rested.length)areas=rested;
+  areas.sort((a,b)=>b.score-a.score);
+  // Within each area, exercises you have done least recently come first. "Swap exercises" moves along the list.
+  const byArea={};
+  areas.forEach(a=>{byArea[a.g]=pool.filter(e=>e.g===a.g).sort((x,y)=>x.last<y.last?-1:x.last>y.last?1:y.count-x.count);});
+  const picks=[],used=new Set(),want=Math.min(SUGGEST_COUNT,pool.length);
+  for(let pass=0;pass<3&&picks.length<want;pass++){
+    for(const a of areas){
+      if(picks.length>=want)break;
+      const list=byArea[a.g].filter(e=>!used.has(e.name));if(!list.length)continue;
+      const e=list[(turn+pass)%list.length];
+      used.add(e.name);picks.push({name:e.name,g:a.g,days:a.d});
+    }
+  }
+  const items=picks.map(p=>Object.assign(p,suggestTarget(p.name))).filter(p=>p.plan);
+  // Your usual cardio warm-up, if you have logged one in the last 60 days.
+  const cardio={};
+  state.sessions.filter(s=>daysSince(s.date)<=60).forEach(s=>(s.exercises||[]).forEach(ex=>{if(areaOf(ex)==="Cardio & conditioning"&&(ex.sets||[]).length)cardio[ex.name]=(cardio[ex.name]||0)+1;}));
+  const wname=Object.keys(cardio).sort((a,b)=>cardio[b]-cardio[a])[0];
+  let warm=null;
+  if(wname){const h=exerciseHistory(wname)[0];warm={name:wname,g:"Cardio & conditioning",timed:!!h.ex.timed,sets:h.ex.sets.map(st=>Object.assign({},st)),plan:"Warm-up: "+h.ex.sets.map(fmtSet).join(", ")};}
+  return {items,warm,turn};
+}
+function suggestCard(){
+  const head=`<div class="card-head"><h2>Today's workout</h2><span class="ico" aria-hidden="true">🧭</span></div>`;
+  if(!suggestion)return `<section class="card" id="sg">${head}<p class="muted">Tap for a suggested session, built from exercises you already do and led by the areas you haven't trained in a while.</p>
+    <div class="btns"><button class="btn primary" id="sg-go">Suggest a workout</button></div></section>`;
+  if(suggestion.none)return `<section class="card" id="sg">${head}<p class="muted">Log a few weights sessions first. The suggestion is built only from exercises you have logged.</p>
+    <div class="btns"><button class="btn" id="sg-hide">Hide</button></div></section>`;
+  const focus=[...new Set(suggestion.items.map(i=>i.g))];
+  const ago=d=>d>=999?"not trained yet":d===0?"trained today":d===1?"trained yesterday":d+" days since you trained it";
+  return `<section class="card" id="sg">${head}<p><b>Focus:</b> ${esc(focus.join(", "))}</p><ul class="list">
+    ${suggestion.warm?`<li class="item" style="border-color:${gColor("Cardio & conditioning")}"><h3>${esc(suggestion.warm.name)}</h3><small>${esc(suggestion.warm.plan)}, as you usually start.</small></li>`:""}
+    ${suggestion.items.map(i=>`<li class="item" style="border-color:${gColor(i.g)}"><h3>${esc(i.name)}: ${esc(i.plan)}</h3>
+      <small>${esc(i.g)}, ${esc(ago(i.days))}. ${esc(i.why)}</small><small>${esc(i.lastText)}</small></li>`).join("")}</ul>
+    <div class="btns"><button class="btn primary" id="sg-start">Start this workout</button><button class="btn" id="sg-more">Swap exercises</button><button class="btn" id="sg-hide">Hide</button></div></section>`;
+}
+function startSuggestion(btn){
+  const busy=draft.editId||draft.exercises.some(ex=>ex.name);
+  if(busy&&!btn.dataset.armed){btn.dataset.armed="1";btn.textContent="Replaces the session you've started. Tap again";return;}
+  stopTimer(false);
+  const d=newDraft();
+  const list=(suggestion.warm?[suggestion.warm]:[]).concat(suggestion.items);
+  d.exercises=list.map(i=>{
+    const lib=libFor(i.name)||{};
+    const sets=i.sets&&Array.isArray(i.sets)?i.sets.map(st=>({kg:st.kg?String(st.kg):"",reps:st.reps?String(st.reps):"",secs:st.secs?String(st.secs):""}))
+      :Array.from({length:i.sets},()=>({kg:i.kg?String(i.kg):"",reps:i.timed?"":String(i.reps),secs:i.timed?String(i.secs):""}));
+    return {name:i.name,group:lib.g||i.g,custom:false,timed:!!i.timed,sets};
+  });
+  draft=d;lastSaved=null;lastBests=[];writeCache();location.hash="#log";
+}
+
 /* ---------- Weekly trend ---------- */
 function isoDate(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
 function weekStart(dateStr){const d=new Date(dateStr+"T00:00");d.setDate(d.getDate()-((d.getDay()+6)%7));return isoDate(d);} // Monday
@@ -840,6 +931,7 @@ function renderToday(){
       h+=`<section class="card"><div class="card-head"><h2>Back up your sessions</h2><span class="ico" aria-hidden="true">💾</span></div><p>${bk?"Your last backup was "+daysSince(bk)+" days ago.":"You have "+state.sessions.length+" sessions stored on this phone and no backup yet."}</p>
         <div class="btns"><a class="btn primary" href="#setup">Go to Backup</a></div></section>`;
     }
+    h+=suggestCard();
     h+=`<section class="card"><div class="card-head"><h2>Due for attention</h2><span class="ico" aria-hidden="true">⏰</span></div>`;
     h+=due.length?`<ul class="list">${due.map(d=>`<li class="item ${d.level}"><h3>${d.g?`<span class="dot" style="--c:${gColor(d.g)};display:inline-block;margin-right:6px"></span>`:d.type?look(d.type)[0]+" ":""}${esc(d.title)}</h3>
         ${d.ideas&&d.ideas.length?`<div class="chips"><small>Try:</small>${d.ideas.map(n=>`<span class="chip">${esc(n)}</span>`).join("")}</div>`:""}${d.text?`<small>${esc(d.text)}</small>`:""}</li>`).join("")}</ul>`
@@ -1067,6 +1159,9 @@ view.addEventListener("click",async e=>{
   if(wk){trendSel=+wk.dataset.wk;renderToday();return;}
   const t=e.target.closest("button,a");if(!t)return;
   if(t.dataset.metric){trendMetric=t.dataset.metric;renderToday();return;}
+  if(t.id==="sg-go"||t.id==="sg-more"){if(t.id==="sg-more")suggestTurn++;suggestion=buildSuggestion(suggestTurn);renderToday();const c=document.getElementById("sg");if(c&&c.scrollIntoView)c.scrollIntoView({block:"start"});return;}
+  if(t.id==="sg-hide"){suggestion=null;renderToday();return;}
+  if(t.id==="sg-start"){startSuggestion(t);return;}
   if(t.dataset.claude){
     const text=claudeText(t.dataset.claude);
     if(!text){t.textContent="Nothing to copy yet";return;}
