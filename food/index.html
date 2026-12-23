@@ -565,6 +565,15 @@ function pasteMove(){
   $("#mv-in").value="";
 }
 
+/* Update check: a Home Screen app can keep showing an old copy of this page for a while after an update.
+   This asks GitHub for the latest copy and, if it's newer, reloads once to show it. Stored data isn't touched. */
+const BUILD="2026-12-23-5";
+(function(){try{
+  fetch(location.pathname+"?check="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"").then(t=>{
+    const m=t.match(/const BUILD="([^"]+)"/);
+    if(m&&m[1]!==BUILD&&sessionStorage.getItem("build-reload")!==m[1]){sessionStorage.setItem("build-reload",m[1]);location.replace(location.pathname+"?v="+encodeURIComponent(m[1])+location.hash);}
+  }).catch(()=>{});
+}catch(e){}})();
 load();
 if(!location.hash)location.hash="#today";else render();
 </script>
