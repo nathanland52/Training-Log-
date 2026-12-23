@@ -108,6 +108,7 @@ table.mini th{color:var(--muted);font-weight:500}
 .lift .chg{font-size:13px;text-align:right;font-weight:600}
 .up{color:var(--good)} .down{color:var(--crit)}
 .lift svg{grid-column:1/-1;width:100%;height:34px}
+.seg-btn{font:inherit;font-weight:600;border-radius:12px;border:0;background:var(--grad);color:#fff;padding:10px 14px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -116,13 +117,13 @@ table.mini th{color:var(--muted);font-weight:500}
     <h1>Health</h1>
     <div class="status" id="status">Reads Training Log and Food Log on this phone</div>
   </header>
-  <div class="apps" role="navigation" aria-label="Apps"><a href="../?v=2026-12-23-8">🏋️ Training</a><a href="../food/?v=2026-12-23-8">🍽️ Food</a><a href="../health/?v=2026-12-23-8" aria-current="page">📊 Health</a></div>
+  <div class="apps" role="navigation" aria-label="Apps"><a href="../?v=2026-12-23-9">🏋️ Training</a><a href="../food/?v=2026-12-23-9">🍽️ Food</a><a href="../health/?v=2026-12-23-9" aria-current="page">📊 Health</a></div>
   <main id="view"></main>
 </div>
 <script>
 "use strict";
 /* Reads both apps' data from this phone. Nothing here is saved or sent anywhere. */
-const TL_KEY="training-log-v1", FL_KEY="food-log-v1";
+const TL_KEY="training-log-v1", FL_KEY="food-log-v1", AH_KEY="apple-health-v1";
 // Activities that count as a training day. Walks and stretching don't.
 const TRAINING_TYPES=new Set(["weights","bjj","muaythai","rugbytrain","rugbygame","run","cardio","circuit"]);
 // Key lifts, shown when logged. Ratio = estimated one-rep max divided by body weight.
@@ -141,7 +142,33 @@ function num(n){return Math.round(+n||0).toLocaleString("en-AU");}
 function signed(n){n=Math.round(n);return (n>0?"+":n<0?"−":"")+Math.abs(n).toLocaleString("en-AU");}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 
-let tl=null, fl=null, range=7;
+let tl=null, fl=null, ah=null, range=7;
+
+/* ---------- Apple Health (via a Shortcut that copies the day's totals) ----------
+   Stored in its own key, by date. A newer copy of the same day keeps the higher figures, so nothing goes backwards. */
+function ahDays(){return (ah&&ah.days)||{};}
+function parseNum(v){const m=String(v||"").replace(/,/g,"").match(/-?\d+(\.\d+)?/);return m?+m[0]:0;}
+function parseHealth(text){
+  const out=[];
+  String(text).split(/[\n\r]+/).forEach(line=>{
+    if(!/apple-health/i.test(line))return;
+    const f={};line.split(";").forEach(part=>{const i=part.indexOf("=");if(i>0)f[part.slice(0,i).trim().toLowerCase()]=part.slice(i+1).trim();});
+    const date=(f.date||"").match(/\d{4}-\d{2}-\d{2}/);if(!date)return;
+    let active=parseNum(f.active),resting=parseNum(f.resting);
+    // Energy comes in the unit set in Apple Health (kJ by default in Australia). Labelled Calories are turned into kJ.
+    const cal=/cal/i.test((f.active||"")+(f.resting||""))&&!/kj/i.test((f.active||"")+(f.resting||""));
+    if(cal){active*=4.184;resting*=4.184;}
+    out.push({date:date[0],steps:Math.round(parseNum(f.steps)),active:Math.round(active),resting:Math.round(resting)});
+  });
+  return out;
+}
+function saveHealth(rows){
+  const store=read(AH_KEY)||{days:{}};store.days=store.days||{};
+  rows.forEach(r=>{const o=store.days[r.date]||{};store.days[r.date]={steps:Math.max(o.steps||0,r.steps),active:Math.max(o.active||0,r.active),resting:Math.max(o.resting||0,r.resting),at:new Date().toISOString()};});
+  store.lastImport=new Date().toISOString();
+  try{localStorage.setItem(AH_KEY,JSON.stringify(store));}catch(e){}
+  return store;
+}
 
 /* ---------- Data ---------- */
 function sessions(){return tl&&Array.isArray(tl.sessions)?tl.sessions:[];}
@@ -161,6 +188,11 @@ function profile(){return ((fl&&fl.settings)||{}).profile||{};}
 function profileReady(){const p=profile();return +p.age>0&&+p.heightCm>0;}
 // Everyday burn before training: Mifflin-St Jeor resting rate × 1.2 for normal daily movement.
 // Training is added separately, so the activity level in Food Log isn't used here (it would count training twice).
+function restingRate(w){
+  if(!w)return 0;const p=profile();
+  if(profileReady())return (10*w+6.25*(+p.heightCm)-5*(+p.age)+(p.sex==="female"?-161:5))*4.184;
+  return w*88;
+}
 function baseBurn(w){
   if(!w)return 0;
   const p=profile();
@@ -178,9 +210,14 @@ function dayData(date,log){
   const tot=k=>es.reduce((a,e)=>a+(+e[k]||0),0);
   const eaten=tot("kj"), protein=tot("protein");
   const meals={};es.forEach(e=>{const m=e.meal||"Other";meals[m]=(meals[m]||0)+(+e.protein||0);});
-  const w=weightOn(date,log), active=ss.reduce((a,s)=>a+activeKj(s),0), base=baseBurn(w), T=+targets().kj||0;
+  const w=weightOn(date,log), trainKj=ss.reduce((a,s)=>a+activeKj(s),0), T=+targets().kj||0, A=ahDays()[date];
+  // With Apple Health data: resting energy (or your resting rate) plus active energy. Training Log sessions you send
+  // to Apple Health are already in its active energy, so the larger of the two is used rather than adding them.
+  let base,active,src="estimate";
+  if(A&&(A.active||A.resting)){base=A.resting||restingRate(w);active=Math.max(A.active||0,trainKj);src="apple";}
+  else{base=baseBurn(w);active=trainKj;}
   return {date,logged:es.length>0,partial:es.length>0&&T>0&&eaten<T*PART_LOGGED,eaten,protein,carbs:tot("carbs"),fibre:tot("fibre"),meals,w,
-    active,base,burned:base+active,training:ss.some(s=>TRAINING_TYPES.has(s.type)),types:ss.map(s=>s.type),sessions:ss.length};
+    steps:A?A.steps||0:null,src,active,base,burned:base+active,training:ss.some(s=>TRAINING_TYPES.has(s.type)),types:ss.map(s=>s.type),sessions:ss.length};
 }
 // Session load = minutes × effort (Light 3, Moderate 5, Hard 8 on a 1-10 scale), a common way coaches track training stress.
 const EFFORT=[3,5,8];
@@ -262,6 +299,36 @@ function setupNotes(){
   if(haveFood&&!profileReady())h+=`<section class="note warn"><p>Set your age and height in Food Log Settings, under Work out targets for me. Until then, the kJ burned figure is a rough guess from body weight alone.</p></section>`;
   return h;
 }
+function appleCard(){
+  const d=ahDays(),dates=Object.keys(d).sort(),last=dates[dates.length-1];
+  return `<section class="card"><div class="card-head"><h2>Apple Health</h2><span class="ico" aria-hidden="true">❤️</span></div>
+    <p class="muted">${last?"Latest day brought in: "+shortDate(last)+" · "+num(d[last].steps)+" steps · "+num(d[last].active)+" kJ active"+(d[last].resting?" · "+num(d[last].resting)+" kJ resting":""):"Bring in steps and kJ burned from Apple Health with a Shortcut. Set it up once, then run it and tap Paste."}</p>
+    <div class="btns" style="display:flex;gap:8px"><button class="seg-btn" id="ah-paste">Paste from Apple Health</button></div>
+    <div id="ah-out"></div>
+    <details id="ah-manual"><summary>Paste didn't work?</summary><textarea id="ah-text" rows="3" style="width:100%;margin-top:6px;font:inherit;padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink)" placeholder="Touch and hold, then Paste"></textarea><button class="seg-btn" id="ah-go" style="margin-top:6px">Add these figures</button></details>
+    <details><summary>How to set up the Shortcut</summary><ol class="steps" style="font-size:14px;margin-top:6px">
+      <li>Open Shortcuts, tap +, and name it <b>Health to Training</b>.</li>
+      <li>Add <b>Find Health Samples</b>: type Steps, Start Date is today. Then add <b>Calculate Statistics</b> set to Sum.</li>
+      <li>Do the same again for <b>Active Energy</b>, and again for <b>Resting Energy</b>.</li>
+      <li>Add a <b>Text</b> action with exactly: apple-health;date=<i>Current Date</i>;steps=<i>Statistics</i>;active=<i>Statistics 2</i>;resting=<i>Statistics 3</i>. Tap Current Date and set its format to Custom: yyyy-MM-dd.</li>
+      <li>Add <b>Copy to Clipboard</b>.</li>
+      <li>Run it, open Health here and tap <b>Paste from Apple Health</b>. Running it in the evening captures the whole day; running it again the same day just updates that day.</li></ol>
+      <p class="muted">Optional: in Shortcuts, Automation, make a daily one at 9pm that runs Health to Training, so you only need to tap Paste.</p></details>
+  </section>`;
+}
+function stepsCard(days){
+  const withS=days.filter(d=>d.steps!=null&&d.steps>0);
+  if(!withS.length)return "";
+  const done=withS.filter(d=>d.date<today()),use=done.length?done:withS,avg=use.reduce((a,d)=>a+d.steps,0)/use.length;
+  const W=320,H=110,top=8,bot=20,h=H-top-bot,max=Math.max(...days.map(d=>d.steps||0),1)*1.1,bw=(W-8)/days.length;
+  let g="";days.forEach((d,i)=>{const cx=4+i*bw+bw/2,bwid=Math.max(3,bw*.56),v=d.steps||0,y=top+h-(v/max)*h;
+    g+=v?`<rect x="${(cx-bwid/2).toFixed(1)}" y="${y.toFixed(1)}" width="${bwid.toFixed(1)}" height="${(top+h-y).toFixed(1)}" rx="3" fill="var(--wt)"/>`:`<rect x="${(cx-bwid/2).toFixed(1)}" y="${(top+h-3).toFixed(1)}" width="${bwid.toFixed(1)}" height="3" rx="1.5" fill="var(--line)"/>`;
+    if(days.length<=14||i%5===0||i===days.length-1)g+=`<text x="${cx.toFixed(1)}" y="${H-3}" text-anchor="middle">${days.length<=7?dayLetter(d.date):shortDate(d.date).split(" ")[0]}</text>`;});
+  return `<section class="card"><div class="card-head"><h2>Steps</h2><span class="ico" aria-hidden="true">👟</span></div>
+    <div><span style="font-family:var(--display);font-size:34px;font-weight:800">${num(avg)}</span> <span class="muted">steps a day on average${done.length?"":" (today so far)"}</span></div>
+    <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Steps each day">${g}</svg>
+    <p class="muted">Everyday movement adds up: a few thousand extra steps a day can burn about as much as a training session over a week.</p></section>`;
+}
 function rangeSeg(){
   return `<div class="seg" role="group" aria-label="Range">${[[7,"7 days"],[14,"14 days"],[30,"30 days"]].map(([n,l])=>`<button data-range="${n}" aria-pressed="${range===n}">${l}</button>`).join("")}</div>`;
 }
@@ -284,7 +351,7 @@ function energyCard(days){
     <div class="legend"><span><i class="sw" style="--c:var(--eat)"></i>Eaten</span><span><i class="sw line" style="--c:var(--burn)"></i>Burned</span><span><i class="sw" style="--c:var(--accent);border-radius:50%;width:8px;height:8px"></i>Training day</span></div>
     <details><summary>Show as table</summary><table class="mini"><thead><tr><th>Day</th><th>Eaten</th><th>Burned</th><th>Balance</th></tr></thead><tbody>${rows}</tbody></table>${days.some(d=>d.partial)?`<p class="muted">* Under half your kJ target, so probably only part-logged.</p>`:""}</details>
     ${scaleCheck()}
-    <details><summary>How kJ burned is worked out</summary><p class="muted" style="margin-top:6px">Everyday burn is your resting rate from age, height, sex and that day's body weight (Mifflin-St Jeor), times 1.2 for normal daily movement. The active kJ from each Training Log session that day is added on top. Days without food logged, or under half your kJ target (probably part-logged), are left out of the averages. Treat it as an estimate, usually within 10 to 20 percent.</p></details>
+    <details><summary>How kJ burned is worked out</summary><p class="muted" style="margin-top:6px">Everyday burn is your resting rate from age, height, sex and that day's body weight (Mifflin-St Jeor), times 1.2 for normal daily movement. The active kJ from each Training Log session that day is added on top. On days you bring in from Apple Health, its resting and active energy are used instead, with the larger of Apple's active energy and your Training Log sessions (sessions you send to Apple Health are already counted there). Days without food logged, or under half your kJ target (probably part-logged), are left out of the averages. Treat it as an estimate, usually within 10 to 20 percent.</p></details>
   </section>`;
 }
 // Compares the estimate with what your scale says over the last 28 days, the way a dietitian would.
@@ -407,18 +474,29 @@ function liftsCard(log){
 
 /* ---------- Page ---------- */
 function render(){
-  tl=read(TL_KEY);fl=read(FL_KEY);
+  tl=read(TL_KEY);fl=read(FL_KEY);ah=read(AH_KEY);
   const theme=tl&&tl.settings&&tl.settings.theme;if(theme==="light"||theme==="dark")document.documentElement.dataset.theme=theme;
   const log=weightLog(),days=daysBack(range).map(d=>dayData(d,log));
-  document.getElementById("view").innerHTML=setupNotes()+rangeSeg()+energyCard(days)+proteinCard(days)+weightCard(log)+liftsCard(log);
+  document.getElementById("view").innerHTML=setupNotes()+rangeSeg()+energyCard(days)+stepsCard(days)+proteinCard(days)+weightCard(log)+liftsCard(log)+appleCard();
 }
-document.addEventListener("click",e=>{const b=e.target.closest("[data-range]");if(b){range=+b.dataset.range;render();}});
+function addHealth(text){
+  const out=document.getElementById("ah-out"),rows=parseHealth(text);
+  if(!rows.length){out.innerHTML='<div class="note warn"><p>That isn\'t from the Health to Training Shortcut. Run the Shortcut, then tap Paste again.</p></div>';return;}
+  const store=saveHealth(rows);render();
+  const d=rows[rows.length-1].date,r=store.days[d];document.getElementById("ah-out").innerHTML=`<div class="note"><p>${shortDate(d)} now shows ${num(r.steps)} steps, ${num(r.active)} kJ active${r.resting?", "+num(r.resting)+" kJ resting":""}. If the kJ look about 4 times too small, Apple Health is set to Calories: change Energy to kJ in Health.</p></div>`;
+}
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("[data-range]");if(b){range=+b.dataset.range;render();return;}
+  if(e.target.id==="ah-paste"){let t="";try{t=await navigator.clipboard.readText();}catch(err){}
+    if(t)addHealth(t);else{document.getElementById("ah-manual").open=true;document.getElementById("ah-out").innerHTML='<div class="note"><p>Couldn\'t read the clipboard here. Paste into the box below instead.</p></div>';}return;}
+  if(e.target.id==="ah-go"){addHealth(document.getElementById("ah-text").value);return;}
+});
 // Refresh when you come back to the page, in case you logged something in the other apps.
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")render();});
 window.addEventListener("pageshow",render);
 /* Update check: a Home Screen app can keep showing an old copy of this page for a while after an update.
    This asks GitHub for the latest copy and, if it's newer, reloads once to show it. Stored data isn't touched. */
-const BUILD="2026-12-23-8";
+const BUILD="2026-12-23-9";
 (function(){try{
   fetch(location.pathname+"?check="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"").then(t=>{
     const m=t.match(/const BUILD="([^"]+)"/);
