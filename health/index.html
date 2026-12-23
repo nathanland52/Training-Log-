@@ -116,7 +116,7 @@ table.mini th{color:var(--muted);font-weight:500}
     <h1>Health</h1>
     <div class="status" id="status">Reads Training Log and Food Log on this phone</div>
   </header>
-  <nav class="apps" aria-label="Apps"><a href="../">🏋️ Training</a><a href="../food/">🍽️ Food</a><a href="../health/" aria-current="page">📊 Health</a></nav>
+  <div class="apps" role="navigation" aria-label="Apps"><a href="../">🏋️ Training</a><a href="../food/">🍽️ Food</a><a href="../health/" aria-current="page">📊 Health</a></div>
   <main id="view"></main>
 </div>
 <script>
@@ -418,7 +418,7 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 window.addEventListener("pageshow",render);
 /* Update check: a Home Screen app can keep showing an old copy of this page for a while after an update.
    This asks GitHub for the latest copy and, if it's newer, reloads once to show it. Stored data isn't touched. */
-const BUILD="2026-12-23-5";
+const BUILD="2026-12-23-7";
 (function(){try{
   fetch(location.pathname+"?check="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"").then(t=>{
     const m=t.match(/const BUILD="([^"]+)"/);

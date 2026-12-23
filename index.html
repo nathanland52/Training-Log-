@@ -177,7 +177,7 @@ table.mini th{color:var(--muted);font-weight:500}
     <h1>Training Log</h1>
     <div class="status" id="status">Loading…</div>
   </header>
-  <nav class="apps" aria-label="Apps"><a href="" aria-current="page">🏋️ Training</a><a href="food/">🍽️ Food</a><a href="health/">📊 Health</a></nav>
+  <div class="apps" role="navigation" aria-label="Apps"><a href="" aria-current="page">🏋️ Training</a><a href="food/">🍽️ Food</a><a href="health/">📊 Health</a></div>
   <main id="view"></main>
 </div>
 <nav aria-label="Sections">
@@ -613,7 +613,11 @@ function restoreBackup(text,msg){
   if(!data||data.app!=="training-log"||!Array.isArray(data.sessions)){msg.textContent="That file isn't a Training Log backup.";return;}
   const have=new Set(state.sessions.map(s=>s.id));let added=0;
   data.sessions.forEach(s=>{if(s&&s.id&&s.date&&!have.has(s.id)){state.sessions.push(s);added++;}});
+  // Weigh-ins from the backup are added for any day not already logged here; nothing here is replaced.
+  const wl=(state.settings.weightLog||[]).slice(),days=new Set(wl.map(x=>x.d));
+  ((data.settings||{}).weightLog||[]).forEach(x=>{if(x&&x.d&&!days.has(x.d)){wl.push(x);days.add(x.d);}});
   if(data.settings&&!state.settings.weightKg)Object.assign(state.settings,data.settings);
+  if(wl.length){wl.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);state.settings.weightLog=wl;if(!state.settings.weightKg)state.settings.weightKg=wl[wl.length-1].kg;}
   sortSessions();writeCache();renderSetup();
   document.getElementById("b-msg").textContent=added+" session"+(added===1?"":"s")+" restored. Sessions already on this phone were kept.";
 }
@@ -1105,6 +1109,8 @@ function renderSetup(){
     <p>Your sessions are stored on this phone only. Save a backup file now and then, and keep it in Files or iCloud Drive.</p>
     <div class="btns"><button class="btn primary" id="b-save">Save backup file</button><button class="btn" id="b-copy">Copy backup as text</button></div>
     <label for="b-file">Restore from a backup file<input id="b-file" type="file" accept=".json,application/json"></label>
+    <label for="b-paste">Or paste a backup copied with Copy backup as text<textarea id="b-paste" rows="3" placeholder="Touch and hold, then Paste"></textarea></label>
+    <div class="btns"><button class="btn primary" id="b-paste-go">Paste backup</button></div>
     <p class="muted" id="b-msg">${esc(backupStatus())}</p></section>
     <section class="card"><div class="card-head"><h2>Send kJ to Apple Health</h2><span class="ico" aria-hidden="true">❤️</span></div>
     <p>A web app cannot write to Apple Health directly. A one-off Shortcut on your iPhone does it instead, and the Add to Apple Health buttons hand it the figure.</p>
@@ -1215,6 +1221,8 @@ view.addEventListener("click",async e=>{
     return;
   }
   if(t.id==="b-save"){await saveBackupFile(document.getElementById("b-msg"));return;}
+  if(t.id==="b-paste-go"){const v=document.getElementById("b-paste").value.trim(),msg=document.getElementById("b-msg");
+    if(!v){msg.textContent="Paste the copied backup into the box first.";return;}restoreBackup(v,msg);persistSettings();return;}
   if(t.id==="b-copy"){
     const msg=document.getElementById("b-msg");
     try{await navigator.clipboard.writeText(backupText());markBackedUp();msg.textContent="Backup copied. Paste it into Notes or an email to yourself.";}
@@ -1260,7 +1268,7 @@ async function saveDraft(){
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
 /* Update check: a Home Screen app can keep showing an old copy of this page for a while after an update.
    This asks GitHub for the latest copy and, if it's newer, reloads once to show it. Stored data isn't touched. */
-const BUILD="2026-12-23-5";
+const BUILD="2026-12-23-7";
 (function(){try{
   fetch(location.pathname+"?check="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"").then(t=>{
     const m=t.match(/const BUILD="([^"]+)"/);
