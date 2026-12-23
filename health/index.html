@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Health</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Training">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f3f4fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0f1a" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="icon" href="../icon-180.png">
+<link rel="manifest" href="../manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+/* Same look as Training Log */
+:root{
+  --bg:#f3f4fa; --surface:#ffffff; --surface-2:#f7f7fc; --ink:#141629; --muted:#61678a; --line:#e3e5f1;
+  --accent:#5b3df5; --accent-soft:#ece8ff;
+  --grad:linear-gradient(135deg,#5b3df5 0%,#b43cf0 52%,#ff5e62 100%);
+  --eat:#16865a; --burn:#ff6b35; --prot:#d9544d; --wt:#3d7dff;
+  --warn:#a85408; --warn-bg:#fdefd9; --good:#1c7448; --good-bg:#def2e6; --crit:#b3261e; --crit-bg:#fbe4e2;
+  --shadow:0 1px 2px rgba(20,22,41,.05),0 6px 20px rgba(20,22,41,.06);
+  --display:'Barlow Condensed','Arial Narrow',sans-serif;
+  --body:'Barlow',system-ui,-apple-system,'Segoe UI',sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0d0f1a; --surface:#171a2b; --surface-2:#1d2135; --ink:#eef0fb; --muted:#9ba1bf; --line:#2a2e48;
+    --accent:#9a87ff; --accent-soft:#262150; --eat:#4cc98f; --burn:#ff8a5c; --prot:#ff8178; --wt:#79a8f5;
+    --warn:#f0b057; --warn-bg:#3a2a12; --good:#6fd39c; --good-bg:#15301f; --crit:#ff8a80; --crit-bg:#3b1a18;
+    --shadow:0 1px 2px rgba(0,0,0,.3);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0d0f1a; --surface:#171a2b; --surface-2:#1d2135; --ink:#eef0fb; --muted:#9ba1bf; --line:#2a2e48;
+  --accent:#9a87ff; --accent-soft:#262150; --eat:#4cc98f; --burn:#ff8a5c; --prot:#ff8178; --wt:#79a8f5;
+  --warn:#f0b057; --warn-bg:#3a2a12; --good:#6fd39c; --good-bg:#15301f; --crit:#ff8a80; --crit-bg:#3b1a18;
+  --shadow:0 1px 2px rgba(0,0,0,.3);
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.45;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+.wrap{max-width:560px;margin:0 auto;padding:env(safe-area-inset-top) 16px calc(96px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 0 4px}
+h1{font-family:var(--display);font-weight:800;font-size:32px;line-height:1;margin:0;letter-spacing:.01em;text-transform:uppercase;
+  background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+h2{font-family:var(--display);font-size:21px;margin:0;text-transform:uppercase;letter-spacing:.03em}
+p{margin:0}
+.status{font-size:12px;color:var(--muted);text-align:right;max-width:58%}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--surface);background:color-mix(in srgb,var(--surface) 86%,transparent);
+  -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-top:1px solid var(--line);
+  display:grid;grid-template-columns:repeat(3,1fr);padding:6px max(8px,calc((100% - 560px)/2)) calc(6px + env(safe-area-inset-bottom))}
+nav a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;color:var(--muted);text-decoration:none;font-weight:600;font-size:11px;letter-spacing:.02em}
+nav a i{display:grid;place-items:center;width:52px;height:30px;border-radius:999px;font-style:normal;font-size:18px}
+nav a[aria-current="page"]{color:var(--accent)}
+nav a[aria-current="page"] i{background:var(--grad)}
+main{display:flex;flex-direction:column;gap:14px;padding-top:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow)}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.card-head .ico{font-size:20px}
+.hero{background:var(--grad);color:#fff;border:0;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-40px;top:-50px;width:170px;height:170px;border-radius:50%;background:rgba(255,255,255,.12)}
+.hero>*{position:relative;z-index:1}
+.hero .muted{color:rgba(255,255,255,.88)}
+.hero .headline{font-family:var(--display);font-size:28px;font-weight:800;line-height:1.05;text-transform:uppercase}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:rgba(0,0,0,.14);border-radius:14px;padding:10px 6px}
+.stats div{text-align:center}
+.stats b{display:block;font-family:var(--display);font-size:26px;line-height:1.05;font-variant-numeric:tabular-nums}
+.stats span{font-size:12px;opacity:.88}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.tile small{display:block;font-size:13px;color:var(--muted)}
+.tile b{font-family:var(--display);font-size:30px;line-height:1.05;font-variant-numeric:tabular-nums}
+.tile.good b{color:var(--good)} .tile.warn b{color:var(--warn)}
+.muted{color:var(--muted);font-size:14px}
+.note{background:var(--accent-soft);border-radius:10px;padding:12px;font-size:14px;display:flex;flex-direction:column;gap:6px}
+.note.warn{background:var(--warn-bg);color:var(--warn)}
+ol.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.seg{display:flex;background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
+.seg button{flex:1;font:inherit;font-size:14px;font-weight:600;border:0;background:transparent;color:var(--muted);border-radius:9px;padding:7px 4px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--grad);color:#fff}
+svg.chart{width:100%;height:auto;display:block}
+svg.chart text{font-family:var(--body);font-size:10px;fill:var(--muted);font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:12px;height:12px;border-radius:3px;display:inline-block;background:var(--c)}
+.sw.line{height:3px;border-radius:2px}
+details summary{font-size:14px;color:var(--muted);cursor:pointer}
+table.mini{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;margin-top:8px}
+table.mini th,table.mini td{text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)}
+table.mini th:first-child,table.mini td:first-child{text-align:left}
+table.mini th{color:var(--muted);font-weight:500}
+.lift{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.lift:first-of-type{border-top:0;padding-top:0}
+.lift h3{font-size:16px;font-weight:600;margin:0}
+.lift .ratio{font-family:var(--display);font-size:28px;font-weight:800;line-height:1;text-align:right;font-variant-numeric:tabular-nums}
+.lift .ratio small{font-size:14px;font-weight:600;color:var(--muted)}
+.lift .sub{font-size:13px;color:var(--muted)}
+.lift .chg{font-size:13px;text-align:right;font-weight:600}
+.up{color:var(--good)} .down{color:var(--crit)}
+.lift svg{grid-column:1/-1;width:100%;height:34px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Health</h1>
+    <div class="status" id="status">Reads Training Log and Food Log on this phone</div>
+  </header>
+  <main id="view"></main>
+</div>
+<nav aria-label="Apps">
+  <a href="../"><i>🏋️</i>Training</a>
+  <a href="../food/"><i>🍽️</i>Food</a>
+  <a href="./" aria-current="page"><i>📊</i>Health</a>
+</nav>
+<script>
+"use strict";
+/* Reads both apps' data from this phone. Nothing here is saved or sent anywhere. */
+const TL_KEY="training-log-v1", FL_KEY="food-log-v1";
+// Activities that count as a training day. Walks and stretching don't.
+const TRAINING_TYPES=new Set(["weights","bjj","muaythai","rugbytrain","rugbygame","run","cardio","circuit"]);
+// Key lifts, shown when logged. Ratio = estimated one-rep max divided by body weight.
+const KEY_LIFTS=["Trap bar deadlift","Deadlift","Back squat","Front squat","Bench press","Incline bench press","Overhead press","Barbell row","Romanian deadlift"];
+const KJ_PER_KG=32200; // about 7,700 Calories of stored energy per kg of body weight
+
+function read(key){try{return JSON.parse(localStorage.getItem(key)||"null");}catch(e){return null;}}
+function dstr(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function today(){return dstr(new Date());}
+function addDays(s,n){const [y,m,d]=s.split("-").map(Number);return dstr(new Date(y,m-1,d+n));}
+function dayDiff(a,b){return Math.round((new Date(b+"T00:00")-new Date(a+"T00:00"))/86400000);}
+function weekStart(s){const [y,m,d]=s.split("-").map(Number);const dt=new Date(y,m-1,d);return addDays(s,-((dt.getDay()+6)%7));}
+function shortDate(s){return new Date(s+"T00:00").toLocaleDateString("en-AU",{day:"numeric",month:"short"});}
+function dayLetter(s){return "SMTWTFS"[new Date(s+"T00:00").getDay()];}
+function num(n){return Math.round(+n||0).toLocaleString("en-AU");}
+function signed(n){n=Math.round(n);return (n>0?"+":n<0?"−":"")+Math.abs(n).toLocaleString("en-AU");}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+
+let tl=null, fl=null, range=7;
+
+/* ---------- Data ---------- */
+function sessions(){return tl&&Array.isArray(tl.sessions)?tl.sessions:[];}
+function entries(){return fl&&Array.isArray(fl.entries)?fl.entries:[];}
+function weightLog(){
+  const s=(tl&&tl.settings)||{};let log=(s.weightLog||[]).filter(x=>x&&x.d&&+x.kg>0).map(x=>({d:x.d,kg:+x.kg}));
+  if(!log.length){const by={};sessions().forEach(x=>{if(+x.weightKg>0)by[x.date]=+x.weightKg;});log=Object.keys(by).map(d=>({d,kg:by[d]}));}
+  return log.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);
+}
+function weightOn(date,log){
+  let w=0;for(const x of log){if(x.d<=date)w=x.kg;else break;}
+  if(!w&&log.length)w=log[0].kg;
+  if(!w)w=+((tl&&tl.settings)||{}).weightKg||+(((fl&&fl.settings)||{}).profile||{}).weightKg||0;
+  return w;
+}
+function profile(){return ((fl&&fl.settings)||{}).profile||{};}
+function profileReady(){const p=profile();return +p.age>0&&+p.heightCm>0;}
+// Everyday burn before training: Mifflin-St Jeor resting rate × 1.2 for normal daily movement.
+// Training is added separately, so the activity level in Food Log isn't used here (it would count training twice).
+function baseBurn(w){
+  if(!w)return 0;
+  const p=profile();
+  if(profileReady()){const bmr=10*w+6.25*(+p.heightCm)-5*(+p.age)+(p.sex==="female"?-161:5);return bmr*1.2*4.184;}
+  return w*105; // rough fallback until age and height are set
+}
+// Energy a session used above resting. Training Log stores total kJ = MET × kg × hours × 4.184.
+function activeKj(s){const kg=+s.weightKg||0,h=(+s.minutes||0)/60;return Math.max(0,Math.round((+s.kj||0)-kg*h*4.184));}
+function dayData(date,log){
+  const es=entries().filter(e=>e.date===date);
+  const ss=sessions().filter(s=>s.date===date);
+  const eaten=es.reduce((a,e)=>a+(+e.kj||0),0), protein=es.reduce((a,e)=>a+(+e.protein||0),0);
+  const w=weightOn(date,log), active=ss.reduce((a,s)=>a+activeKj(s),0), base=baseBurn(w);
+  return {date,logged:es.length>0,eaten,protein,active,base,burned:base+active,
+    training:ss.some(s=>TRAINING_TYPES.has(s.type)),types:ss.map(s=>s.type),sessions:ss.length};
+}
+// Days to average: logged days, leaving out today until it's over (unless today is all there is).
+function forAverage(days){const t=today(),done=days.filter(d=>d.logged&&d.date<t);return done.length?done:days.filter(d=>d.logged);}
+function daysBack(n){const out=[],t=today();for(let i=n-1;i>=0;i--)out.push(addDays(t,-i));return out;}
+
+/* ---------- Charts (plain SVG) ---------- */
+function energyChart(days){
+  const W=320,H=150,top=10,bot=22,left=4,right=4,h=H-top-bot;
+  const max=Math.max(1,...days.map(d=>Math.max(d.eaten,d.burned)))*1.08;
+  const bw=(W-left-right)/days.length,y=v=>top+h-(v/max)*h;
+  let g="";
+  days.forEach((d,i)=>{
+    const x=left+i*bw,cx=x+bw/2,barW=Math.max(3,bw*.56);
+    if(d.logged)g+=`<rect x="${(cx-barW/2).toFixed(1)}" y="${y(d.eaten).toFixed(1)}" width="${barW.toFixed(1)}" height="${(top+h-y(d.eaten)).toFixed(1)}" rx="3" fill="var(--eat)"/>`;
+    else g+=`<rect x="${(cx-barW/2).toFixed(1)}" y="${(top+h-3).toFixed(1)}" width="${barW.toFixed(1)}" height="3" rx="1.5" fill="var(--line)"/>`;
+    if(d.burned)g+=`<line x1="${(cx-bw*.42).toFixed(1)}" x2="${(cx+bw*.42).toFixed(1)}" y1="${y(d.burned).toFixed(1)}" y2="${y(d.burned).toFixed(1)}" stroke="var(--burn)" stroke-width="3" stroke-linecap="round"/>`;
+    if(d.training)g+=`<circle cx="${cx.toFixed(1)}" cy="${(H-16).toFixed(1)}" r="2.5" fill="var(--accent)"/>`;
+    if(days.length<=14||i%5===0||i===days.length-1)g+=`<text x="${cx.toFixed(1)}" y="${H-3}" text-anchor="middle">${days.length<=7?dayLetter(d.date):shortDate(d.date).split(" ")[0]}</text>`;
+  });
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="kJ eaten each day as bars, kJ burned as lines">${g}</svg>`;
+}
+function proteinChart(days,target){
+  const W=320,H=130,top=10,bot=22,left=4,right=4,h=H-top-bot;
+  const max=Math.max(target||0,...days.map(d=>d.protein),1)*1.12;
+  const bw=(W-left-right)/days.length,y=v=>top+h-(v/max)*h;
+  let g="";
+  days.forEach((d,i)=>{
+    const cx=left+i*bw+bw/2,barW=Math.max(3,bw*.56);
+    if(d.logged)g+=`<rect x="${(cx-barW/2).toFixed(1)}" y="${y(d.protein).toFixed(1)}" width="${barW.toFixed(1)}" height="${(top+h-y(d.protein)).toFixed(1)}" rx="3" fill="var(--prot)" opacity="${d.training?1:.45}"/>`;
+    else g+=`<rect x="${(cx-barW/2).toFixed(1)}" y="${(top+h-3).toFixed(1)}" width="${barW.toFixed(1)}" height="3" rx="1.5" fill="var(--line)"/>`;
+    if(d.training)g+=`<circle cx="${cx.toFixed(1)}" cy="${(H-16).toFixed(1)}" r="2.5" fill="var(--accent)"/>`;
+    if(days.length<=14||i%5===0||i===days.length-1)g+=`<text x="${cx.toFixed(1)}" y="${H-3}" text-anchor="middle">${days.length<=7?dayLetter(d.date):shortDate(d.date).split(" ")[0]}</text>`;
+  });
+  if(target)g+=`<line x1="${left}" x2="${W-right}" y1="${y(target).toFixed(1)}" y2="${y(target).toFixed(1)}" stroke="var(--ink)" stroke-width="1.2" stroke-dasharray="4 3" opacity=".6"/><text x="${W-right}" y="${(y(target)-3).toFixed(1)}" text-anchor="end">${num(target)} g target</text>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Protein each day against your target">${g}</svg>`;
+}
+function weightChart(points,avg,from,to){
+  const W=320,H=140,top=12,bot=20,left=30,right=6,h=H-top-bot,span=Math.max(1,dayDiff(from,to));
+  const all=points.map(p=>p.kg).concat(avg.map(p=>p.kg));
+  let lo=Math.min(...all),hi=Math.max(...all);if(hi-lo<2){const m=(hi+lo)/2;lo=m-1;hi=m+1;}lo-=.3;hi+=.3;
+  const x=d=>left+(dayDiff(from,d)/span)*(W-left-right),y=v=>top+h-((v-lo)/(hi-lo))*h;
+  let g="";
+  [lo+.3,(lo+hi)/2,hi-.3].forEach(v=>{g+=`<line x1="${left}" x2="${W-right}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)"/><text x="${left-4}" y="${(y(v)+3).toFixed(1)}" text-anchor="end">${v.toFixed(1)}</text>`;});
+  points.forEach(p=>{g+=`<circle cx="${x(p.d).toFixed(1)}" cy="${y(p.kg).toFixed(1)}" r="2.6" fill="var(--wt)" opacity=".45"/>`;});
+  if(avg.length>1)g+=`<polyline fill="none" stroke="var(--wt)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${avg.map(p=>x(p.d).toFixed(1)+","+y(p.kg).toFixed(1)).join(" ")}"/>`;
+  g+=`<text x="${left}" y="${H-4}">${shortDate(from)}</text><text x="${W-right}" y="${H-4}" text-anchor="end">${shortDate(to)}</text>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Body weight with 7-day average">${g}</svg>`;
+}
+function spark(vals){
+  if(vals.length<2)return "";
+  const W=320,H=34,lo=Math.min(...vals),hi=Math.max(...vals),r=hi-lo||1;
+  const pts=vals.map((v,i)=>(4+i*(W-8)/(vals.length-1)).toFixed(1)+","+(4+(H-8)-((v-lo)/r)*(H-8)).toFixed(1)).join(" ");
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" points="${pts}"/></svg>`;
+}
+
+/* ---------- Cards ---------- */
+function setupNotes(){
+  let h="";
+  const haveFood=entries().length>0, haveTrain=sessions().length>0||weightLog().length>0;
+  if(!haveFood){
+    h+=`<section class="note"><b>Your food log isn't showing here yet</b>
+      <p>This page only sees food logged inside the Training app. If you've been using a separate Food Log icon, move your food across once:</p>
+      <ol class="steps"><li>Open your separate Food Log icon (or Food Log in Safari, if you logged there), go to Settings and tap <b>Copy my food data</b>.</li>
+      <li>Come back here, tap <b>Food</b> at the bottom, go to Settings, paste into the box and tap <b>Paste food data</b>.</li>
+      <li>From then on, open Food Log with the button at the top of the Training app, and remove the separate Food Log icon from your Home Screen.</li></ol>
+      <p>If you haven't logged any food yet, just start logging from <b>Food</b> below.</p></section>`;
+  }
+  if(!haveTrain)h+=`<section class="note"><b>No training data found</b><p>This page reads the Training app on this phone. Open Health from the Training app so it can see your sessions and weight.</p></section>`;
+  if(haveFood&&!profileReady())h+=`<section class="note warn"><p>Set your age and height in Food Log Settings, under Work out targets for me. Until then, the kJ burned figure is a rough guess from body weight alone.</p></section>`;
+  return h;
+}
+function rangeSeg(){
+  return `<div class="seg" role="group" aria-label="Range">${[[7,"7 days"],[14,"14 days"],[30,"30 days"]].map(([n,l])=>`<button data-range="${n}" aria-pressed="${range===n}">${l}</button>`).join("")}</div>`;
+}
+function energyCard(days){
+  const logged=forAverage(days);
+  if(!logged.length)return `<section class="card hero"><div class="headline">Energy balance</div><p class="muted">Log food for a day and your kJ in versus kJ out shows here.</p></section>`;
+  const avgE=logged.reduce((a,d)=>a+d.eaten,0)/logged.length, avgB=logged.reduce((a,d)=>a+d.burned,0)/logged.length, bal=avgE-avgB;
+  const perWeek=bal*7/KJ_PER_KG;
+  const word=Math.abs(bal)<300?"About even":bal<0?"Eating under what you burn":"Eating over what you burn";
+  const trend=Math.abs(perWeek)<0.05?"so weight should hold steady.":"which points to about "+Math.abs(perWeek).toFixed(1)+" kg a week "+(perWeek<0?"down":"up")+" if it keeps up.";
+  let rows=days.slice().reverse().map(d=>`<tr><td>${shortDate(d.date)}${d.training?" •":""}</td><td>${d.logged?num(d.eaten):"–"}</td><td>${num(d.burned)}</td><td>${d.logged?signed(d.eaten-d.burned):"–"}</td></tr>`).join("");
+  return `<section class="card hero">
+    <div><div class="muted">${days.filter(d=>d.logged).length} of ${days.length} days with food logged</div><div class="headline">${word}</div></div>
+    <div class="stats"><div><b>${num(avgE)}</b><span>kJ eaten a day</span></div><div><b>${num(avgB)}</b><span>kJ burned a day</span></div><div><b>${signed(bal)}</b><span>kJ balance</span></div></div>
+    <p class="muted">On logged days you averaged ${signed(bal)} kJ a day, ${trend}${logged.some(d=>d.date===today())?"":" Today is left out until it's over."}</p>
+  </section>
+  <section class="card"><div class="card-head"><h2>kJ in and out</h2><span class="ico" aria-hidden="true">⚖️</span></div>
+    ${energyChart(days)}
+    <div class="legend"><span><i class="sw" style="--c:var(--eat)"></i>Eaten</span><span><i class="sw line" style="--c:var(--burn)"></i>Burned</span><span><i class="sw" style="--c:var(--accent);border-radius:50%;width:8px;height:8px"></i>Training day</span></div>
+    <details><summary>Show as table</summary><table class="mini"><thead><tr><th>Day</th><th>Eaten</th><th>Burned</th><th>Balance</th></tr></thead><tbody>${rows}</tbody></table></details>
+    <details><summary>How kJ burned is worked out</summary><p class="muted" style="margin-top:6px">Everyday burn is your resting rate from age, height, sex and that day's body weight (Mifflin-St Jeor), times 1.2 for normal daily movement. The active kJ from each Training Log session that day is added on top. Days without food logged are left out of the averages. Treat it as an estimate, usually within 10 to 20 percent.</p></details>
+  </section>`;
+}
+function proteinCard(days){
+  const target=+(((fl&&fl.settings)||{}).targets||{}).protein||0, set=!!((fl&&fl.settings)||{}).targetsSet;
+  const logged=forAverage(days);
+  if(!logged.length)return "";
+  const grp=list=>{if(!list.length)return null;const avg=list.reduce((a,d)=>a+d.protein,0)/list.length,hit=list.filter(d=>target&&d.protein>=target*0.95).length;return {avg,hit,n:list.length};};
+  const tr=grp(logged.filter(d=>d.training)),rest=grp(logged.filter(d=>!d.training));
+  const tile=(label,g)=>g?`<div class="tile ${target?(g.avg>=target*.95?"good":"warn"):""}"><small>${label}</small><b>${num(g.avg)} g</b><small>${target?"hit target "+g.hit+" of "+g.n+" day"+(g.n===1?"":"s"):g.n+" day"+(g.n===1?"":"s")}</small></div>`:`<div class="tile"><small>${label}</small><b>–</b><small>none logged</small></div>`;
+  let msg="";
+  if(target&&tr){const gap=target-tr.avg;msg=gap>5?`On training days you're about ${num(gap)} g a day short of your ${num(target)} g target.`:`You're meeting your ${num(target)} g target on training days.`;}
+  return `<section class="card"><div class="card-head"><h2>Protein</h2><span class="ico" aria-hidden="true">🥩</span></div>
+    <div class="pair">${tile("Training days",tr)}${tile("Other days",rest)}</div>
+    ${proteinChart(days,target)}
+    <div class="legend"><span><i class="sw" style="--c:var(--prot)"></i>Training day</span><span><i class="sw" style="--c:var(--prot);opacity:.45"></i>Other day</span></div>
+    ${msg?`<p class="muted">${msg}</p>`:""}${set?"":`<p class="muted">Your protein target is still Food Log's placeholder. Set your targets in Food Log Settings.</p>`}
+  </section>`;
+}
+function weightCard(log){
+  const t=today(),from=addDays(weekStart(t),-7*7);
+  const pts=log.filter(p=>p.d>=addDays(from,-6)&&p.d<=t);
+  const shown=pts.filter(p=>p.d>=from);
+  const avg=shown.map(p=>{const win=pts.filter(q=>q.d<=p.d&&q.d>addDays(p.d,-7));return {d:p.d,kg:win.reduce((a,q)=>a+q.kg,0)/win.length};});
+  // Weekly rows, newest first
+  const rows=[];
+  for(let i=0;i<8;i++){
+    const ws=addDays(weekStart(t),-7*i),we=addDays(ws,6),inWk=d=>d>=ws&&d<=we;
+    const wts=log.filter(p=>inWk(p.d)),ss=sessions().filter(s=>inWk(s.date)&&TRAINING_TYPES.has(s.type));
+    const days=[];for(let k=0;k<7;k++){const d=addDays(ws,k);if(d<=t)days.push(d);}
+    const fd=days.filter(d=>entries().some(e=>e.date===d));
+    const eaten=fd.length?fd.reduce((a,d)=>a+entries().filter(e=>e.date===d).reduce((b,e)=>b+(+e.kj||0),0),0)/fd.length:null;
+    const act=sessions().filter(s=>inWk(s.date)).reduce((a,s)=>a+activeKj(s),0);
+    rows.push({ws,w:wts.length?wts.reduce((a,p)=>a+p.kg,0)/wts.length:null,n:ss.length,eaten,act});
+  }
+  const withW=rows.filter(r=>r.w!=null);
+  let change="";
+  if(withW.length>=2){const d=withW[0].w-withW[withW.length-1].w;change=`${Math.abs(d)<0.05?"No change":(d<0?"Down ":"Up ")+Math.abs(d).toFixed(1)+" kg"} over ${dayDiff(withW[withW.length-1].ws,withW[0].ws)/7} weeks, comparing weekly averages.`;}
+  const latest=avg.length?avg[avg.length-1].kg:(log.length?log[log.length-1].kg:0);
+  return `<section class="card"><div class="card-head"><h2>Weight and training</h2><span class="ico" aria-hidden="true">📉</span></div>
+    ${shown.length?`<div><span style="font-family:var(--display);font-size:34px;font-weight:800">${latest.toFixed(1)} kg</span> <span class="muted">7-day average</span></div>
+    ${shown.length>1?weightChart(shown,avg,from,t):""}
+    <div class="legend"><span><i class="sw" style="--c:var(--wt);border-radius:50%;opacity:.45"></i>Weigh-in</span><span><i class="sw line" style="--c:var(--wt)"></i>7-day average</span></div>
+    ${change?`<p class="muted">${change}</p>`:""}`:`<p class="muted">No weigh-ins in the last 8 weeks. Log your weight in Training Log to see the trend here.</p>`}
+    <table class="mini"><thead><tr><th>Week of</th><th>Avg kg</th><th>Sessions</th><th>kJ eaten/day</th><th>Training kJ</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td>${shortDate(r.ws)}</td><td>${r.w!=null?r.w.toFixed(1):"–"}</td><td>${r.n}</td><td>${r.eaten!=null?num(r.eaten):"–"}</td><td>${num(r.act)}</td></tr>`).join("")}</tbody></table>
+    <p class="muted">Training kJ is active energy from your sessions, above what you burn at rest.</p>
+  </section>`;
+}
+function e1rm(kg,reps){return reps<=1?kg:kg*(1+Math.min(reps,12)/30);}
+function liftsCard(log){
+  const hist={};
+  sessions().forEach(s=>(s.exercises||[]).forEach(ex=>{
+    if(ex.timed||!ex.sets)return;
+    let best=null;ex.sets.forEach(st=>{const k=+st.kg||0,r=+st.reps||0;if(k>0&&r>0){const e=e1rm(k,r);if(!best||e>best.e)best={e,kg:k,reps:r};}});
+    if(!best)return;
+    const bw=+s.weightKg||weightOn(s.date,log);if(!bw)return;
+    (hist[ex.name]=hist[ex.name]||[]).push({date:s.date,ts:s.ts||0,...best,bw,ratio:best.e/bw});
+  }));
+  let names=KEY_LIFTS.filter(n=>hist[n]);
+  if(!names.length)names=Object.keys(hist).sort((a,b)=>hist[b].length-hist[a].length).slice(0,4);
+  if(!names.length)return `<section class="card"><div class="card-head"><h2>Lifts vs body weight</h2><span class="ico" aria-hidden="true">🏋️</span></div><p class="muted">Log lifts with kg and reps in Training Log, and your strength as a ratio of body weight shows here.</p></section>`;
+  const items=names.map(n=>{
+    const h=hist[n].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.ts-b.ts);
+    const last=h[h.length-1],cut=addDays(today(),-90),base=h.find(x=>x.date>=cut)||h[0];
+    const d=last.ratio-base.ratio;
+    const chg=h.length>1&&base!==last?`<span class="chg ${d>0.005?"up":d<-0.005?"down":""}">${d>0.005?"▲":d<-0.005?"▼":"="} ${Math.abs(d).toFixed(2)} since ${shortDate(base.date)}</span>`:`<span class="chg"></span>`;
+    return `<div class="lift"><h3>${esc(n)}</h3><div class="ratio">${last.ratio.toFixed(2)}<small>× bw</small></div>
+      <span class="sub">Last ${shortDate(last.date)}: ${last.kg} kg × ${last.reps}, est. max ${num(last.e)} kg at ${last.bw} kg</span>${chg}
+      ${spark(h.slice(-12).map(x=>x.ratio))}</div>`;
+  }).join("");
+  return `<section class="card"><div class="card-head"><h2>Lifts vs body weight</h2><span class="ico" aria-hidden="true">🏋️</span></div>
+    ${items}
+    <details><summary>How the ratio is worked out</summary><p class="muted" style="margin-top:6px">Your best set each session gives an estimated one-rep max (kg × (1 + reps ÷ 30), reps capped at 12). That's divided by your body weight that day. The ratio rises when you get stronger or leaner, so it's a fair comparison as your weight changes.</p></details>
+  </section>`;
+}
+
+/* ---------- Page ---------- */
+function render(){
+  tl=read(TL_KEY);fl=read(FL_KEY);
+  const theme=tl&&tl.settings&&tl.settings.theme;if(theme==="light"||theme==="dark")document.documentElement.dataset.theme=theme;
+  const log=weightLog(),days=daysBack(range).map(d=>dayData(d,log));
+  document.getElementById("view").innerHTML=setupNotes()+rangeSeg()+energyCard(days)+proteinCard(days)+weightCard(log)+liftsCard(log);
+}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-range]");if(b){range=+b.dataset.range;render();}});
+// Refresh when you come back to the page, in case you logged something in the other apps.
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")render();});
+window.addEventListener("pageshow",render);
+render();
+</script>
+</body>
+</html>

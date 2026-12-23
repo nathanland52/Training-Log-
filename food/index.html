@@ -99,11 +99,14 @@ nav a.on{color:var(--accent);background:var(--accent-soft)}
 .stepper button{width:42px;padding:8px 0}
 svg text{fill:var(--muted);font-size:10px}
 .hidden{display:none}
+.apps{display:flex;gap:8px;margin:2px 0 4px}
+.apps a{font-size:13px;font-weight:650;color:var(--ink);text-decoration:none;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:5px 12px}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header><h1>Food <span>Log</span></h1><div class="small muted" id="hdr"></div></header>
+  <div class="apps"><a href="../">🏋️ Training</a><a href="../health/">📊 Health</a></div>
   <main id="app"></main>
 </div>
 <nav><div class="in">
@@ -205,6 +208,7 @@ function renderToday(){
   const pct=(v,m)=>Math.min(100,m?v/m*100:0);
   const macro=(lbl,col,v,m,unit="g")=>`<div class="macro"><div class="spread"><span><i class="dot" style="background:${col}"></i>${lbl}</span><span><b>${r0(v)}</b> / ${r0(m)} ${unit}</span></div><div class="bar${v>m*1.1&&lbl!=="Protein"&&lbl!=="Fibre"?" over":""}"><i style="width:${pct(v,m)}%;background:${col}"></i></div></div>`;
   let html=`<div class="spread" style="margin-top:4px"><button class="ghost" onclick="view.date=addDays(view.date,-1);render()" aria-label="Previous day">‹</button><h2 style="margin:0">${niceDate(d)}</h2><button class="ghost" onclick="view.date=addDays(view.date,1);render()" aria-label="Next day" ${d>=today()?"disabled":""}>›</button></div>`;
+  html+=moveNote();
   if(!db.settings.targetsSet)html+=`<div class="note">Your targets are placeholders. <a href="#settings" style="color:inherit;font-weight:700">Set your targets</a> so the numbers mean something.</div>`;
   html+=`<section class="card"><div class="spread"><div><div class="muted small">${left>=0?"Left today":"Over target"}</div><div class="big" style="color:${left<0?"var(--crit)":"inherit"}">${fmt(Math.abs(left))} kJ</div>${db.settings.showKcal?`<div class="muted small">${fmt(kcal(Math.abs(left)))} Cal</div>`:""}</div>
     <div style="text-align:right" class="small"><div><b>${fmt(t.kj)}</b> eaten</div><div class="muted">of ${fmt(target)} kJ</div>${ex?`<div class="muted">${fmt(ex)} kJ trained${db.settings.addExercise?" (added)":""}</div>`:""}</div></div>
@@ -440,7 +444,7 @@ function renderHistory(){
 function renderSettings(){
   $("#hdr").textContent="";
   const S=db.settings,T=S.targets,P=S.profile,key=apiKey(),w=P.weightKg||tlWeight()||"";
-  let html=`<section class="card"><h2>Daily targets</h2>
+  let html=(moveFirst()?moveCard():"")+`<section class="card"><h2>Daily targets</h2>
   <div class="grid2"><label>Energy (kJ)<input id="t-kj" class="num-in" type="number" inputmode="numeric" value="${r0(T.kj)}"></label><label>Protein (g)<input id="t-p" class="num-in" type="number" inputmode="numeric" value="${r0(T.protein)}"></label>
   <label>Carbs (g)<input id="t-c" class="num-in" type="number" inputmode="numeric" value="${r0(T.carbs)}"></label><label>Fat (g)<input id="t-f" class="num-in" type="number" inputmode="numeric" value="${r0(T.fat)}"></label>
   <label>Fibre (g)<input id="t-fb" class="num-in" type="number" inputmode="numeric" value="${r0(T.fibre)}"></label></div>
@@ -464,6 +468,7 @@ function renderSettings(){
   <div class="row" style="margin-top:12px"><button class="primary grow" onclick="saveKey()">Save</button>${key?`<button class="danger" onclick="if(confirm('Remove the API key from this phone?')){localStorage.removeItem(API_KEY);renderSettings();}">Remove key</button>`:""}</div>
   <p class="small muted" style="margin-top:8px">${key?"A key is saved.":"No key saved yet."} Costs come out of your Claude API credit, not your Claude subscription.</p></section>
   <section class="card"><h2>My foods</h2>${db.foods.length?db.foods.map(f=>`<div class="list-item" style="cursor:default"><div class="grow"><div style="font-weight:600">${esc(f.name)}</div><div class="small muted">${esc(f.serving)} · ${fmt(f.kj)} kJ · P ${r0(f.protein)}</div></div><button class="ghost danger" onclick="if(confirm('Remove ${esc(f.name).replace(/'/g,"")} from My foods?')){db.foods=db.foods.filter(x=>x.id!=='${f.id}');save();renderSettings();}">✕</button></div>`).join(""):`<p class="small muted">Foods you save show here and at the top of Search.</p>`}</section>
+  ${moveFirst()?"":moveCard()}
   <section class="card"><h2>Backup</h2><p class="small muted">Your log lives on this phone. Save a backup file now and then, for example to iCloud Drive.</p>
   <div class="row" style="margin-top:10px"><button class="grow" onclick="exportData()">Save backup</button><label class="btn grow">Restore<input type="file" accept="application/json,.json" class="hidden" onchange="importData(this)"></label></div></section>
   <p class="small muted" style="text-align:center;margin:16px 0">Food Log · values are estimates, not medical advice</p>`;
@@ -492,6 +497,52 @@ function importData(inp){
     if(!confirm(`Restore ${d.entries.length} logged items and ${(d.foods||[]).length} saved foods? This replaces what's on this phone now.`))return;
     db={settings:Object.assign(clone(DEF_SETTINGS),d.settings||{}),entries:d.entries,foods:d.foods||[]};save();toast("Restored");renderSettings();}catch(e){alert("That file isn't a Food Log backup.");}};
   rd.readAsText(f);
+}
+
+/* ---------- Moving data into the Training app ----------
+   On iPhone, each Home Screen app keeps its own storage. Training Log, Food Log and Health only see each
+   other when Food Log is opened from inside the Training app, so data logged in a separate Food Log icon
+   is copied across once with Copy and Paste. Pasting adds to what's here and never deletes anything. */
+function separateCopy(){return !trainingLog()&&db.entries.length>0;}
+function emptyInside(){return !!trainingLog()&&db.entries.length===0;}
+function moveFirst(){return separateCopy()||emptyInside();}
+function moveNote(){
+  if(separateCopy())return `<div class="note">Your Training app and Health dashboard can't see this copy of Food Log. <a href="#settings" style="color:inherit;font-weight:700">Move it across once</a>, then open Food Log from the Training app.</div>`;
+  if(emptyInside())return `<div class="note">Logged food in a separate Food Log icon before? <a href="#settings" style="color:inherit;font-weight:700">Bring it across once</a> so it shows in Health.</div>`;
+  return "";
+}
+function moveCard(){
+  return `<section class="card" id="move"><h2>Move to the Training app</h2>
+  <p class="small muted">Training Log, Food Log and Health work together when Food Log is opened from the Training app. If you logged food in a separate Food Log icon, copy it across once:</p>
+  <ol class="small" style="margin:8px 0;padding-left:20px"><li>In the separate Food Log icon (or in Safari, if you logged there), tap <b>Copy my food data</b>.</li><li>Open the Training app, tap <b>Food Log</b> at the top, then Settings.</li><li>Paste into the box below and tap <b>Paste food data</b>.</li></ol>
+  <button class="full" onclick="copyMove(this)">Copy my food data</button>
+  <label style="margin-top:12px">Paste food data here<textarea id="mv-in" placeholder="Touch and hold, then Paste"></textarea></label>
+  <button class="primary full" style="margin-top:8px" onclick="pasteMove()">Paste food data</button><div id="mv-out"></div></section>`;
+}
+async function copyMove(btn){
+  const text=JSON.stringify({app:"food-log",version:1,exported:new Date().toISOString(),...db});
+  try{await navigator.clipboard.writeText(text);btn.textContent="Copied "+db.entries.length+" items. Now paste in the Training app";}
+  catch(e){const t=$("#mv-in");t.value=text;t.select();btn.textContent="Couldn't copy. Select all in the box and copy";}
+}
+function mergeFood(d){
+  if(!d||d.app!=="food-log"||!Array.isArray(d.entries))throw new Error("not food log");
+  const ids=new Set(db.entries.map(e=>e.id));let added=0,foods=0;
+  d.entries.forEach(e=>{if(e&&e.id&&!ids.has(e.id)){db.entries.push(e);ids.add(e.id);added++;}});
+  (d.foods||[]).forEach(f=>{if(!f)return;const dup=db.foods.some(x=>x.id===f.id||(x.name.toLowerCase()===String(f.name||"").toLowerCase()&&(x.serving||"")===(f.serving||"")));if(!dup){db.foods.push(f);foods++;}});
+  let settings=false;
+  if(d.settings&&!db.settings.targetsSet&&(d.settings.targetsSet||(d.settings.profile||{}).age)){
+    const keepEx=db.settings.addExercise;db.settings=Object.assign(clone(DEF_SETTINGS),d.settings);
+    db.settings.targets=Object.assign({},DEF_SETTINGS.targets,d.settings.targets||{});db.settings.profile=Object.assign({},DEF_SETTINGS.profile,d.settings.profile||{});
+    if(d.settings.addExercise===undefined)db.settings.addExercise=keepEx;settings=true;
+  }
+  save();return {added,foods,settings};
+}
+function pasteMove(){
+  const out=$("#mv-out"),raw=$("#mv-in").value.trim();
+  if(!raw){out.innerHTML='<div class="err">Paste the copied food data into the box first.</div>';return;}
+  let r;try{r=mergeFood(JSON.parse(raw));}catch(e){out.innerHTML='<div class="err">That isn\'t Food Log data. Tap Copy my food data in the other Food Log first.</div>';return;}
+  out.innerHTML=`<div class="ok">Added ${r.added} logged item${r.added===1?"":"s"} and ${r.foods} saved food${r.foods===1?"":"s"}${r.settings?", plus your targets":""}. Nothing was removed.</div>`;
+  $("#mv-in").value="";
 }
 
 load();
