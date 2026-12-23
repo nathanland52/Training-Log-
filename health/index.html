@@ -170,16 +170,31 @@ function baseBurn(w){
 }
 // Energy a session used above resting. Training Log stores total kJ = MET × kg × hours × 4.184.
 function activeKj(s){const kg=+s.weightKg||0,h=(+s.minutes||0)/60;return Math.max(0,Math.round((+s.kj||0)-kg*h*4.184));}
+function targets(){return ((fl&&fl.settings)||{}).targets||{};}
+// A day well under your kJ target was probably only part-logged, so it's left out of averages.
+const PART_LOGGED=0.5;
 function dayData(date,log){
   const es=entries().filter(e=>e.date===date);
   const ss=sessions().filter(s=>s.date===date);
-  const eaten=es.reduce((a,e)=>a+(+e.kj||0),0), protein=es.reduce((a,e)=>a+(+e.protein||0),0);
-  const w=weightOn(date,log), active=ss.reduce((a,s)=>a+activeKj(s),0), base=baseBurn(w);
-  return {date,logged:es.length>0,eaten,protein,active,base,burned:base+active,
-    training:ss.some(s=>TRAINING_TYPES.has(s.type)),types:ss.map(s=>s.type),sessions:ss.length};
+  const tot=k=>es.reduce((a,e)=>a+(+e[k]||0),0);
+  const eaten=tot("kj"), protein=tot("protein");
+  const meals={};es.forEach(e=>{const m=e.meal||"Other";meals[m]=(meals[m]||0)+(+e.protein||0);});
+  const w=weightOn(date,log), active=ss.reduce((a,s)=>a+activeKj(s),0), base=baseBurn(w), T=+targets().kj||0;
+  return {date,logged:es.length>0,partial:es.length>0&&T>0&&eaten<T*PART_LOGGED,eaten,protein,carbs:tot("carbs"),fibre:tot("fibre"),meals,w,
+    active,base,burned:base+active,training:ss.some(s=>TRAINING_TYPES.has(s.type)),types:ss.map(s=>s.type),sessions:ss.length};
+}
+// Session load = minutes × effort (Light 3, Moderate 5, Hard 8 on a 1-10 scale), a common way coaches track training stress.
+const EFFORT=[3,5,8];
+function load(s){return (+s.minutes||0)*(EFFORT[+s.intensity]||5);}
+function loadBetween(from,to){return sessions().filter(s=>s.date>=from&&s.date<=to).reduce((a,s)=>a+load(s),0);}
+// Straight-line trend through weigh-ins: kg per day.
+function slope(pts){
+  if(pts.length<2)return 0;const x0=pts[0].d,xs=pts.map(p=>dayDiff(x0,p.d)),ys=pts.map(p=>p.kg);
+  const mx=xs.reduce((a,b)=>a+b,0)/xs.length,my=ys.reduce((a,b)=>a+b,0)/ys.length;
+  let n=0,d=0;xs.forEach((x,i)=>{n+=(x-mx)*(ys[i]-my);d+=(x-mx)*(x-mx);});return d?n/d:0;
 }
 // Days to average: logged days, leaving out today until it's over (unless today is all there is).
-function forAverage(days){const t=today(),done=days.filter(d=>d.logged&&d.date<t);return done.length?done:days.filter(d=>d.logged);}
+function forAverage(days){const t=today(),ok=days.filter(d=>d.logged&&!d.partial),done=ok.filter(d=>d.date<t);return done.length?done:ok;}
 function daysBack(n){const out=[],t=today();for(let i=n-1;i>=0;i--)out.push(addDays(t,-i));return out;}
 
 /* ---------- Charts (plain SVG) ---------- */
@@ -253,38 +268,71 @@ function rangeSeg(){
 }
 function energyCard(days){
   const logged=forAverage(days);
-  if(!logged.length)return `<section class="card hero"><div class="headline">Energy balance</div><p class="muted">Log food for a day and your kJ in versus kJ out shows here.</p></section>`;
+  if(!logged.length)return `<section class="card hero"><div class="headline">Energy balance</div><p class="muted">Log a full day of food and your kJ in versus kJ out shows here.</p></section>`;
+  const partN=days.filter(d=>d.partial&&d.date<today()).length;
   const avgE=logged.reduce((a,d)=>a+d.eaten,0)/logged.length, avgB=logged.reduce((a,d)=>a+d.burned,0)/logged.length, bal=avgE-avgB;
   const perWeek=bal*7/KJ_PER_KG;
   const word=Math.abs(bal)<300?"About even":bal<0?"Eating under what you burn":"Eating over what you burn";
-  const trend=Math.abs(perWeek)<0.05?"so weight should hold steady.":"which points to about "+Math.abs(perWeek).toFixed(1)+" kg a week "+(perWeek<0?"down":"up")+" if it keeps up.";
-  let rows=days.slice().reverse().map(d=>`<tr><td>${shortDate(d.date)}${d.training?" •":""}</td><td>${d.logged?num(d.eaten):"–"}</td><td>${num(d.burned)}</td><td>${d.logged?signed(d.eaten-d.burned):"–"}</td></tr>`).join("");
+  const trend=Math.abs(perWeek)<0.05?"so weight should hold steady.":"which on paper points to about "+Math.abs(perWeek).toFixed(1)+" kg a week "+(perWeek<0?"down":"up")+". Your scale trend below is the better guide.";
+  let rows=days.slice().reverse().map(d=>`<tr><td>${shortDate(d.date)}${d.training?" •":""}</td><td>${d.logged?num(d.eaten)+(d.partial?"*":""):"–"}</td><td>${num(d.burned)}</td><td>${d.logged?signed(d.eaten-d.burned):"–"}</td></tr>`).join("");
   return `<section class="card hero">
     <div><div class="muted">${days.filter(d=>d.logged).length} of ${days.length} days with food logged</div><div class="headline">${word}</div></div>
     <div class="stats"><div><b>${num(avgE)}</b><span>kJ eaten a day</span></div><div><b>${num(avgB)}</b><span>kJ burned a day</span></div><div><b>${signed(bal)}</b><span>kJ balance</span></div></div>
-    <p class="muted">On logged days you averaged ${signed(bal)} kJ a day, ${trend}${logged.some(d=>d.date===today())?"":" Today is left out until it's over."}</p>
+    <p class="muted">On logged days you averaged ${signed(bal)} kJ a day, ${trend}${logged.some(d=>d.date===today())?"":" Today is left out until it's over."}${partN?` ${partN} day${partN===1?" looks":"s look"} only part-logged and ${partN===1?"is":"are"} left out too.`:""}</p>
   </section>
   <section class="card"><div class="card-head"><h2>kJ in and out</h2><span class="ico" aria-hidden="true">⚖️</span></div>
     ${energyChart(days)}
     <div class="legend"><span><i class="sw" style="--c:var(--eat)"></i>Eaten</span><span><i class="sw line" style="--c:var(--burn)"></i>Burned</span><span><i class="sw" style="--c:var(--accent);border-radius:50%;width:8px;height:8px"></i>Training day</span></div>
-    <details><summary>Show as table</summary><table class="mini"><thead><tr><th>Day</th><th>Eaten</th><th>Burned</th><th>Balance</th></tr></thead><tbody>${rows}</tbody></table></details>
-    <details><summary>How kJ burned is worked out</summary><p class="muted" style="margin-top:6px">Everyday burn is your resting rate from age, height, sex and that day's body weight (Mifflin-St Jeor), times 1.2 for normal daily movement. The active kJ from each Training Log session that day is added on top. Days without food logged are left out of the averages. Treat it as an estimate, usually within 10 to 20 percent.</p></details>
+    <details><summary>Show as table</summary><table class="mini"><thead><tr><th>Day</th><th>Eaten</th><th>Burned</th><th>Balance</th></tr></thead><tbody>${rows}</tbody></table>${days.some(d=>d.partial)?`<p class="muted">* Under half your kJ target, so probably only part-logged.</p>`:""}</details>
+    ${scaleCheck()}
+    <details><summary>How kJ burned is worked out</summary><p class="muted" style="margin-top:6px">Everyday burn is your resting rate from age, height, sex and that day's body weight (Mifflin-St Jeor), times 1.2 for normal daily movement. The active kJ from each Training Log session that day is added on top. Days without food logged, or under half your kJ target (probably part-logged), are left out of the averages. Treat it as an estimate, usually within 10 to 20 percent.</p></details>
   </section>`;
+}
+// Compares the estimate with what your scale says over the last 28 days, the way a dietitian would.
+function scaleCheck(){
+  const log=weightLog(),t=today(),from=addDays(t,-27);
+  const pts=log.filter(p=>p.d>=from&&p.d<=t);
+  const days=[];for(let i=27;i>=0;i--)days.push(dayData(addDays(t,-i),log));
+  const full=days.filter(d=>d.logged&&!d.partial&&d.date<t);
+  const span=pts.length?dayDiff(pts[0].d,pts[pts.length-1].d):0;
+  if(full.length<10||pts.length<4||span<14)return `<div class="note"><b>Check against your scale</b><p>Once you have 10 full days of food and 4 weigh-ins across 2 weeks, this compares the estimate with your actual weight change. So far: ${full.length} full day${full.length===1?"":"s"}, ${pts.length} weigh-in${pts.length===1?"":"s"}.</p></div>`;
+  const kgDay=slope(pts),intake=full.reduce((a,d)=>a+d.eaten,0)/full.length,est=full.reduce((a,d)=>a+d.burned,0)/full.length;
+  const real=intake-kgDay*KJ_PER_KG,gap=real-est;
+  const close=Math.abs(gap)<Math.max(600,est*0.08);
+  return `<div class="note"><b>Check against your scale (last 28 days)</b>
+    <p>You ate about ${num(intake)} kJ a day and your weight moved ${kgDay*7>=0?"+":"−"}${Math.abs(kgDay*7).toFixed(2)} kg a week. That means you actually burn about <b>${num(real)} kJ a day</b>, against ${num(est)} kJ estimated.</p>
+    <p>${close?"The estimate is close, so the balance above can be trusted.":gap>0?"You burn more than estimated, or some food isn't being logged, which is common. Go by the scale figure when setting your kJ target.":"You burn less than estimated, or portions are bigger than logged. Go by the scale figure when setting your kJ target."}</p></div>`;
 }
 function proteinCard(days){
   const target=+(((fl&&fl.settings)||{}).targets||{}).protein||0, set=!!((fl&&fl.settings)||{}).targetsSet;
   const logged=forAverage(days);
   if(!logged.length)return "";
-  const grp=list=>{if(!list.length)return null;const avg=list.reduce((a,d)=>a+d.protein,0)/list.length,hit=list.filter(d=>target&&d.protein>=target*0.95).length;return {avg,hit,n:list.length};};
+  const grp=list=>{if(!list.length)return null;const avg=list.reduce((a,d)=>a+d.protein,0)/list.length,hit=list.filter(d=>target&&d.protein>=target*0.95).length,
+    gkg=list.reduce((a,d)=>a+(d.w?d.protein/d.w:0),0)/list.length;return {avg,hit,n:list.length,gkg};};
   const tr=grp(logged.filter(d=>d.training)),rest=grp(logged.filter(d=>!d.training));
-  const tile=(label,g)=>g?`<div class="tile ${target?(g.avg>=target*.95?"good":"warn"):""}"><small>${label}</small><b>${num(g.avg)} g</b><small>${target?"hit target "+g.hit+" of "+g.n+" day"+(g.n===1?"":"s"):g.n+" day"+(g.n===1?"":"s")}</small></div>`:`<div class="tile"><small>${label}</small><b>–</b><small>none logged</small></div>`;
+  const tile=(label,g)=>g?`<div class="tile ${target?(g.avg>=target*.95?"good":"warn"):""}"><small>${label}</small><b>${num(g.avg)} g</b><small>${g.gkg?g.gkg.toFixed(1)+" g per kg · ":""}${target?"hit target "+g.hit+" of "+g.n:g.n+" day"+(g.n===1?"":"s")}</small></div>`:`<div class="tile"><small>${label}</small><b>–</b><small>none logged</small></div>`;
   let msg="";
-  if(target&&tr){const gap=target-tr.avg;msg=gap>5?`On training days you're about ${num(gap)} g a day short of your ${num(target)} g target.`:`You're meeting your ${num(target)} g target on training days.`;}
+  if(target){
+    const short=[tr&&target-tr.avg>5?["training days",target-tr.avg]:null,rest&&target-rest.avg>5?["other days",target-rest.avg]:null].filter(Boolean);
+    msg=short.length?"You're about "+short.map(([l,g])=>num(g)+" g short on "+l).join(" and ")+". Muscle repair carries on through rest days, so the target applies every day.":`You're meeting your ${num(target)} g target on training and other days.`;
+  }
+  // Spread: how many meals a day reach about 0.4 g per kg, a level shown to make good use of protein for muscle.
+  const w=logged[logged.length-1].w,per=w?Math.round(w*0.4/5)*5:30;
+  const spread=logged.reduce((a,d)=>a+Object.values(d.meals).filter(v=>v>=per).length,0)/logged.length;
+  const carbs=list=>list.length&&list[0].w?list.reduce((a,d)=>a+d.carbs/(d.w||1),0)/list.length:null;
+  const ct=carbs(logged.filter(d=>d.training)),co=carbs(logged.filter(d=>!d.training));
+  const fibreT=+targets().fibre||0,fibre=logged.reduce((a,d)=>a+d.fibre,0)/logged.length;
   return `<section class="card"><div class="card-head"><h2>Protein</h2><span class="ico" aria-hidden="true">🥩</span></div>
     <div class="pair">${tile("Training days",tr)}${tile("Other days",rest)}</div>
     ${proteinChart(days,target)}
     <div class="legend"><span><i class="sw" style="--c:var(--prot)"></i>Training day</span><span><i class="sw" style="--c:var(--prot);opacity:.45"></i>Other day</span></div>
     ${msg?`<p class="muted">${msg}</p>`:""}${set?"":`<p class="muted">Your protein target is still Food Log's placeholder. Set your targets in Food Log Settings.</p>`}
+    <p class="muted"><b>Spread:</b> on average ${spread.toFixed(1)} meal${spread>=0.95&&spread<1.05?" a day reaches":"s a day reach"} about ${per} g of protein. Three or four such meals or snacks across the day suits muscle building better than one big serve.</p>
+  </section>
+  <section class="card"><div class="card-head"><h2>Fuel</h2><span class="ico" aria-hidden="true">🍚</span></div>
+    <div class="pair"><div class="tile"><small>Carbs, training days</small><b>${ct!=null?ct.toFixed(1):"–"}</b><small>g per kg body weight</small></div><div class="tile"><small>Carbs, other days</small><b>${co!=null?co.toFixed(1):"–"}</b><small>g per kg body weight</small></div></div>
+    <p class="muted">For reference, sports nutrition guidelines put moderate daily training at about 3 to 5 g of carbs per kg, more on hard jiu jitsu or Muay Thai days. Going well under that on hard days tends to show up as flat sessions.</p>
+    <div class="tile ${fibreT?(fibre>=fibreT*.9?"good":"warn"):""}"><small>Fibre</small><b>${num(fibre)} g</b><small>a day${fibreT?", target "+num(fibreT)+" g":""}</small></div>
   </section>`;
 }
 function weightCard(log){
@@ -298,26 +346,39 @@ function weightCard(log){
     const ws=addDays(weekStart(t),-7*i),we=addDays(ws,6),inWk=d=>d>=ws&&d<=we;
     const wts=log.filter(p=>inWk(p.d)),ss=sessions().filter(s=>inWk(s.date)&&TRAINING_TYPES.has(s.type));
     const days=[];for(let k=0;k<7;k++){const d=addDays(ws,k);if(d<=t)days.push(d);}
-    const fd=days.filter(d=>entries().some(e=>e.date===d));
-    const eaten=fd.length?fd.reduce((a,d)=>a+entries().filter(e=>e.date===d).reduce((b,e)=>b+(+e.kj||0),0),0)/fd.length:null;
+    const fd=days.map(d=>dayData(d,log)).filter(x=>x.logged&&!x.partial&&(x.date<t||days.length===1));
+    const eaten=fd.length?fd.reduce((a,x)=>a+x.eaten,0)/fd.length:null;
     const act=sessions().filter(s=>inWk(s.date)).reduce((a,s)=>a+activeKj(s),0);
-    rows.push({ws,w:wts.length?wts.reduce((a,p)=>a+p.kg,0)/wts.length:null,n:ss.length,eaten,act});
+    rows.push({ws,w:wts.length?wts.reduce((a,p)=>a+p.kg,0)/wts.length:null,n:ss.length,eaten,act,load:loadBetween(ws,we)});
   }
   const withW=rows.filter(r=>r.w!=null);
   let change="";
-  if(withW.length>=2){const d=withW[0].w-withW[withW.length-1].w;change=`${Math.abs(d)<0.05?"No change":(d<0?"Down ":"Up ")+Math.abs(d).toFixed(1)+" kg"} over ${dayDiff(withW[withW.length-1].ws,withW[0].ws)/7} weeks, comparing weekly averages.`;}
+  const recent=log.filter(p=>p.d>=addDays(t,-27));
+  if(recent.length>=4&&dayDiff(recent[0].d,recent[recent.length-1].d)>=14){
+    const wk=slope(recent)*7,pct=Math.abs(wk)/recent[recent.length-1].kg*100;
+    change=Math.abs(wk)<0.05?"Steady over the last 4 weeks.":`${wk<0?"Losing":"Gaining"} about ${Math.abs(wk).toFixed(2)} kg a week over the last 4 weeks (${pct.toFixed(1)}% of body weight).`+
+      (wk<0?(pct>1?" That's faster than the 0.5 to 1% a week usually advised for keeping strength and muscle.":" That's a pace that usually keeps strength and muscle."):"");
+  }else if(withW.length>=2){const d=withW[0].w-withW[withW.length-1].w;change=`${Math.abs(d)<0.05?"No change":(d<0?"Down ":"Up ")+Math.abs(d).toFixed(1)+" kg"} over ${dayDiff(withW[withW.length-1].ws,withW[0].ws)/7} weeks, comparing weekly averages.`;}
   const latest=avg.length?avg[avg.length-1].kg:(log.length?log[log.length-1].kg:0);
   return `<section class="card"><div class="card-head"><h2>Weight and training</h2><span class="ico" aria-hidden="true">📉</span></div>
     ${shown.length?`<div><span style="font-family:var(--display);font-size:34px;font-weight:800">${latest.toFixed(1)} kg</span> <span class="muted">7-day average</span></div>
     ${shown.length>1?weightChart(shown,avg,from,t):""}
     <div class="legend"><span><i class="sw" style="--c:var(--wt);border-radius:50%;opacity:.45"></i>Weigh-in</span><span><i class="sw line" style="--c:var(--wt)"></i>7-day average</span></div>
     ${change?`<p class="muted">${change}</p>`:""}`:`<p class="muted">No weigh-ins in the last 8 weeks. Log your weight in Training Log to see the trend here.</p>`}
-    <table class="mini"><thead><tr><th>Week of</th><th>Avg kg</th><th>Sessions</th><th>kJ eaten/day</th><th>Training kJ</th></tr></thead><tbody>
-    ${rows.map(r=>`<tr><td>${shortDate(r.ws)}</td><td>${r.w!=null?r.w.toFixed(1):"–"}</td><td>${r.n}</td><td>${r.eaten!=null?num(r.eaten):"–"}</td><td>${num(r.act)}</td></tr>`).join("")}</tbody></table>
-    <p class="muted">Training kJ is active energy from your sessions, above what you burn at rest.</p>
+    <table class="mini"><thead><tr><th>Week of</th><th>Avg kg</th><th>Sessions</th><th>kJ eaten/day</th><th>Load</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td>${shortDate(r.ws)}</td><td>${r.w!=null?r.w.toFixed(1):"–"}</td><td>${r.n}</td><td>${r.eaten!=null?num(r.eaten):"–"}</td><td>${num(r.load)}</td></tr>`).join("")}</tbody></table>
+    ${loadNote()}
   </section>`;
 }
-function e1rm(kg,reps){return reps<=1?kg:kg*(1+Math.min(reps,12)/30);}
+function loadNote(){
+  const t=today(),last7=loadBetween(addDays(t,-6),t),prev=loadBetween(addDays(t,-34),addDays(t,-7))/4;
+  let h=`<p class="muted"><b>Load</b> is minutes × effort for every session, including jiu jitsu, Muay Thai and walks.`;
+  if(prev>0){const r=last7/prev;
+    h+=` Your last 7 days are ${Math.round(r*100)}% of your usual week.`+(r>1.3?" A jump of more than about 30% is when niggles tend to show up, so it's worth building up more gradually, especially with your back.":r<0.6?" A lighter week, which is fine for recovery.":"");}
+  return h+"</p>";
+}
+// Epley estimate. It's only reliable up to about 10 reps, so higher-rep sets are capped at 10.
+function e1rm(kg,reps){return reps<=1?kg:kg*(1+Math.min(reps,10)/30);}
 function liftsCard(log){
   const hist={};
   sessions().forEach(s=>(s.exercises||[]).forEach(ex=>{
@@ -334,14 +395,14 @@ function liftsCard(log){
     const h=hist[n].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.ts-b.ts);
     const last=h[h.length-1],cut=addDays(today(),-90),base=h.find(x=>x.date>=cut)||h[0];
     const d=last.ratio-base.ratio;
-    const chg=h.length>1&&base!==last?`<span class="chg ${d>0.005?"up":d<-0.005?"down":""}">${d>0.005?"▲":d<-0.005?"▼":"="} ${Math.abs(d).toFixed(2)} since ${shortDate(base.date)}</span>`:`<span class="chg"></span>`;
+    const chg=h.length>1&&base!==last?`<span class="chg ${d>0.005?"up":d<-0.005?"down":""}">${d>0.005?"▲":d<-0.005?"▼":"="} ${Math.abs(d).toFixed(2)} since ${shortDate(base.date)}<br><span class="sub">est. max ${signed(last.e-base.e)} kg</span></span>`:`<span class="chg"></span>`;
     return `<div class="lift"><h3>${esc(n)}</h3><div class="ratio">${last.ratio.toFixed(2)}<small>× bw</small></div>
       <span class="sub">Last ${shortDate(last.date)}: ${last.kg} kg × ${last.reps}, est. max ${num(last.e)} kg at ${last.bw} kg</span>${chg}
       ${spark(h.slice(-12).map(x=>x.ratio))}</div>`;
   }).join("");
   return `<section class="card"><div class="card-head"><h2>Lifts vs body weight</h2><span class="ico" aria-hidden="true">🏋️</span></div>
     ${items}
-    <details><summary>How the ratio is worked out</summary><p class="muted" style="margin-top:6px">Your best set each session gives an estimated one-rep max (kg × (1 + reps ÷ 30), reps capped at 12). That's divided by your body weight that day. The ratio rises when you get stronger or leaner, so it's a fair comparison as your weight changes.</p></details>
+    <details><summary>How the ratio is worked out</summary><p class="muted" style="margin-top:6px">Your best set each session gives an estimated one-rep max (kg × (1 + reps ÷ 30), reps capped at 10). That's divided by your body weight that day. The ratio rises when you get stronger or lighter, so check the est. max change too: if the ratio climbs while your max holds, it's the weight loss doing it.</p></details>
   </section>`;
 }
 
