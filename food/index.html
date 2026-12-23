@@ -120,7 +120,7 @@ svg text{fill:var(--muted);font-size:10px}
 const KEY="food-log-v1", API_KEY="food-log-apikey", TL_KEY="training-log-v1";
 const SDK_URL="https://esm.sh/@anthropic-ai/sdk@1.25.0";
 const clone=o=>JSON.parse(JSON.stringify(o));
-const MEALS=["Breakfast","Lunch","Dinner","Snacks"];
+const MEALS=["Breakfast","Lunch","Dinner","Snacks","Drinks"];
 const MODELS={"claude-opus-5-6":"Most accurate (Claude Opus 5.6), about 6c a photo","claude-haiku-5-5":"Cheapest (Claude Haiku 5.5), well under 1c a photo"};
 const DEF_SETTINGS={targets:{kj:10000,protein:180,carbs:250,fat:80,fibre:30},targetsSet:false,showKcal:true,addExercise:false,model:"claude-opus-5-6",profile:{sex:"male",age:"",heightCm:"",weightKg:"",activity:"1.375",goal:"0"}};
 let db={settings:clone(DEF_SETTINGS),entries:[],foods:[]};
@@ -171,7 +171,20 @@ const STARTER=[
 ["Latte, full cream","1 regular",600,8,11,8,0],["Long black","1 regular",10,0.2,0,0,0],["Beer, full strength","375 ml",600,1,11,0,0],
 ["Beer, mid strength","375 ml",450,1,10,0,0],["Wine","150 ml glass",500,0.1,3,0,0],["Cola soft drink","375 ml can",670,0,40,0,0]
 ];
-// Note: alcoholic drinks get most of their kJ from alcohol, so kJ is more than the macros add up to.
+// Drinks (approximate, regular cafe size about 220 ml of milk). Alcoholic drinks get most of their kJ from alcohol, so kJ is more than the macros add up to.
+const DRINKS=[
+["Water","1 glass",0,0,0,0,0],["Sparkling water","1 bottle",0,0,0,0,0],["Tea or coffee, black","1 cup",10,0.2,0,0,0],["Tea with milk","1 cup",70,1,1.5,1,0],
+["Cappuccino, full cream","1 regular",450,6.5,8,6,0],["Flat white, skim","1 regular",330,8,11,0.3,0],["Latte, skim","1 regular",380,10,13,0.3,0],
+["Flat white, oat milk","1 regular",500,2,15,5,1],["Flat white, almond milk","1 regular",200,1,2,3,0.5],["Chai latte","1 regular",800,7,28,7,0],["Hot chocolate","1 regular",900,9,25,9,1],
+["Iced coffee, cafe style","1 regular",1300,9,40,13,0],["Iced coffee milk carton","600 ml",1800,20,55,10,0],["Protein milk drink","500 ml",1100,35,30,4,0],
+["Fruit smoothie","1 regular (450 ml)",1100,8,50,4,3],["Orange juice","250 ml",440,1.5,23,0.2,0.5],["Coconut water","330 ml",280,0.5,15,0,0],
+["Lemonade","375 ml can",650,0,38,0,0],["Cola, no sugar","375 ml can",5,0,0,0,0],["Energy drink","250 ml can",470,0,27,0,0],["Energy drink, sugar free","250 ml can",15,0,0,0,0],
+["Sports drink","600 ml",600,0,36,0,0],["Kombucha","330 ml",120,0,6,0,0],["Beer, light","375 ml",380,1,9,0,0],["Cider","375 ml",700,0,20,0,0],
+["Sparkling wine","150 ml glass",450,0.1,2,0,0],["Spirit with diet mixer","30 ml nip",280,0,0,0,0],["Spirit with soft drink","30 ml nip + 250 ml",730,0,27,0,0],
+["Premixed spirit can","375 ml can",1000,0,30,0,0]
+];
+const DRINK_SET=new Set([...DRINKS.map(d=>d[0]),"Milk, full cream","Milk, light","Milk, skim","Whey protein shake, water","Flat white, full cream","Latte, full cream","Long black","Beer, full strength","Beer, mid strength","Wine","Cola soft drink"]);
+STARTER.push(...DRINKS);
 
 /* ---------- Routing ---------- */
 let view={date:today(),addMeal:null,addTab:"photo"};
@@ -264,19 +277,21 @@ function searchPool(){
   const pool=[];const seen=new Set();
   const add=(o,kind)=>{const k=(o.name+"|"+(o.serving||"")).toLowerCase();if(seen.has(k))return;seen.add(k);pool.push(Object.assign({kind},o));};
   db.foods.slice().sort((a,b)=>(b.fav?1:0)-(a.fav?1:0)).forEach(f=>add(f,"mine"));
-  db.entries.slice().sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,300).forEach(e=>add({name:e.name,serving:e.portion||"1 serve",kj:e.kj,protein:e.protein,carbs:e.carbs,fat:e.fat,fibre:e.fibre},"recent"));
-  STARTER.forEach(s=>add({name:s[0],serving:s[1],kj:s[2],protein:s[3],carbs:s[4],fat:s[5],fibre:s[6]},"starter"));
+  db.entries.slice().sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,300).forEach(e=>add({name:e.name,serving:e.portion||"1 serve",kj:e.kj,protein:e.protein,carbs:e.carbs,fat:e.fat,fibre:e.fibre,drink:e.meal==="Drinks"||DRINK_SET.has(e.name)},"recent"));
+  STARTER.forEach(s=>add({name:s[0],serving:s[1],kj:s[2],protein:s[3],carbs:s[4],fat:s[5],fibre:s[6],drink:DRINK_SET.has(s[0])},"starter"));
   return pool;
 }
 let searchQ="";
 function renderSearch(){
-  $("#addbody").innerHTML=`<section class="card"><input id="s-q" type="search" placeholder="Search my foods, recent and common foods" value="${esc(searchQ)}" oninput="searchQ=this.value;drawResults()" autocomplete="off"><div id="s-res" style="margin-top:6px"></div></section>`;
+  $("#addbody").innerHTML=`<section class="card"><input id="s-q" type="search" placeholder="Search foods and drinks" value="${esc(searchQ)}" oninput="searchQ=this.value;drawResults()" autocomplete="off"><div id="s-res" style="margin-top:6px"></div></section>`;
   drawResults();
 }
 let lastPool=[];
 function drawResults(){
   const q=searchQ.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  lastPool=searchPool().filter(o=>q.every(w=>o.name.toLowerCase().includes(w))).slice(0,q.length?60:25);
+  let pool=searchPool().filter(o=>q.every(w=>o.name.toLowerCase().includes(w)));
+  if(view.addMeal==="Drinks"){pool=pool.filter(o=>o.drink).concat(q.length?pool.filter(o=>!o.drink):[]);}
+  lastPool=pool.slice(0,q.length?60:40);
   const label={mine:"My food",recent:"Recent",starter:"Common, approx."};
   $("#s-res").innerHTML=lastPool.length?lastPool.map((o,i)=>`<div class="list-item" onclick="pickFood(${i})"><div class="grow"><div style="font-weight:600">${esc(o.name)}</div><div class="small muted">${esc(o.serving)} · P ${r0(o.protein)} · C ${r0(o.carbs)} · F ${r0(o.fat)} · <span class="tag${o.kind==="starter"?" low":""}">${label[o.kind]}</span></div></div><div class="kj">${fmt(o.kj)} kJ</div></div>`).join(""):`<p class="muted small" style="padding:8px 0">No match. Try Quick add or a photo.</p>`;
 }
