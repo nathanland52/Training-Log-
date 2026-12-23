@@ -126,7 +126,7 @@ table.mini th{color:var(--muted);font-weight:500}
     <h1>Health</h1>
     <div class="status" id="status">Reads Training Log and Food Log on this phone</div>
   </header>
-  <div class="apps" role="navigation" aria-label="Apps"><a href="../?v=2026-12-23-12">🏋️ Training</a><a href="../food/?v=2026-12-23-12">🍽️ Food</a><a href="../health/?v=2026-12-23-12" aria-current="page">📊 Health</a></div>
+  <div class="apps" role="navigation" aria-label="Apps"><a href="../?v=2026-12-23-13">🏋️ Training</a><a href="../food/?v=2026-12-23-13">🍽️ Food</a><a href="../health/?v=2026-12-23-13" aria-current="page">📊 Health</a></div>
   <main id="view"></main>
 </div>
 <script>
@@ -223,7 +223,7 @@ function dayData(date,log){
   const w=weightOn(date,log), trainKj=ss.reduce((a,s)=>a+activeKj(s),0), T=+targets().kj||0, A=ahDays()[date];
     let base,active,src="estimate";
   // With Apple Health figures: resting energy (Apple's, or your resting rate) + Apple active kJ + Training Log session kJ.
-  if(A&&(A.active||A.resting)){base=A.resting||restingRate(w);active=(A.active||0)+trainKj;src="apple";}
+  if(A&&(A.active||A.resting)){base=A.resting||restingRate(w);active=inclTraining(date,A)?Math.max(A.active||0,trainKj):(A.active||0)+trainKj;src="apple";}
   else{base=baseBurn(w);active=trainKj;}
   return {date,logged:es.length>0,partial:es.length>0&&T>0&&eaten<T*PART_LOGGED,eaten,protein,carbs:tot("carbs"),fibre:tot("fibre"),meals,w,
     steps:A?A.steps||0:null,src,active,base,burned:base+active,training:ss.some(s=>TRAINING_TYPES.has(s.type)),types:ss.map(s=>s.type),sessions:ss.length};
@@ -308,20 +308,32 @@ function setupNotes(){
   if(haveFood&&!profileReady())h+=`<section class="note warn"><p>Set your age and height in Food Log Settings, under Work out targets for me. Until then, the kJ burned figure is a rough guess from body weight alone.</p></section>`;
   return h;
 }
+// Until 23 Dec 2026 Nathan sent his Training Log sessions to Apple Health, so Apple's active kJ for those days
+// already includes them. Each day can say so; days without a choice go by this date.
+const SESSIONS_IN_APPLE_UNTIL="2026-12-23";
+function inclTraining(date,A){return A&&typeof A.inclTraining==="boolean"?A.inclTraining:date<=SESSIONS_IN_APPLE_UNTIL;}
+let entryMsg="";
 function entryCard(){
   const d=ahDays(),date=entryDate||today(),cur=d[date]||{};
   const inp='style="font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);margin-top:4px"';
   const lab='style="font-size:14px;color:var(--muted);display:block"';
   const train=sessions().filter(s=>s.date===date).reduce((a,s)=>a+activeKj(s),0);
   return `<section class="card"><div class="card-head"><h2>Steps and active kJ</h2><span class="ico" aria-hidden="true">👟</span></div>
-    <p class="muted">Read them off Apple Health (Summary, Steps and Active Energy) and type them in. Your Training sessions are added on top.</p>
+    <p class="muted">Read them off Apple Health (Summary, Steps and Active Energy) and type them in. Your Training sessions are added on top, unless the tick below says Apple's figure already has them.</p>
     <div class="pair" style="grid-template-columns:1.2fr 1fr 1fr"><label ${lab}>Day<input id="e-date" type="date" max="${today()}" value="${date}" ${inp}></label>
       <label ${lab}>Steps<input id="e-steps" type="number" inputmode="numeric" min="0" value="${cur.steps||""}" ${inp}></label>
       <label ${lab}>Active kJ<input id="e-active" type="number" inputmode="numeric" min="0" value="${cur.active||""}" ${inp}></label></div>
-    <div style="display:flex;gap:8px"><button class="seg-btn" id="e-save" style="flex:1">Save</button>${d[date]?`<button class="cal-nav" id="e-clear" style="width:auto;padding:0 12px;font-size:14px">Remove</button>`:""}</div>
-    <div id="e-out">${d[date]?`<p class="muted">${date===today()?"Today":shortDate(date)}: ${num(cur.steps)} steps, ${num(cur.active)} kJ active from Apple${train?` + ${num(train)} kJ from Training = ${num((cur.active||0)+train)} kJ active`:""}.</p>`:""}</div>
-    <p class="muted" style="font-size:13px">If you sent a session to Apple Health with Add to Apple Health, it's already in Apple's active kJ, so leave it out of what you type for that day.</p>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-size:14px;color:var(--ink)"><input id="e-incl" type="checkbox" style="width:20px;height:20px;margin:0;flex:none" ${inclTraining(date,d[date]||null)?"checked":""}> Apple's active kJ already includes my training sessions for this day (sent with Add to Apple Health)</label>
+    <div style="display:flex;gap:8px"><button class="seg-btn" id="e-save" style="flex:1">${entryMsg?"✓ Logged":"Save"}</button>${d[date]?`<button class="cal-nav" id="e-clear" style="width:auto;padding:0 12px;font-size:14px">Remove</button>`:""}</div>
+    <div id="e-out">${entryMsg?`<div class="note" style="background:var(--good-bg);color:var(--good)"><p><b>✓ ${esc(entryMsg)}</b></p></div>`:""}${d[date]?`<p class="muted">${date===today()?"Today":shortDate(date)}: ${num(cur.steps)} steps. Active kJ counted: ${inclTraining(date,cur)?`${num(Math.max(cur.active||0,train))} (Apple's figure, which includes your sessions)`:`${num(cur.active)} from Apple${train?` + ${num(train)} from Training = ${num((cur.active||0)+train)}`:""}`}.</p>`:""}</div>
+    ${recentEntries()}
   </section>`;
+}
+function recentEntries(){
+  const d=ahDays(),dates=Object.keys(d).sort().reverse().slice(0,7);
+  if(!dates.length)return "";
+  return `<details><summary>Days entered (${Object.keys(d).length})</summary><table class="mini"><thead><tr><th>Day</th><th>Steps</th><th>Apple kJ</th><th>Sessions in it</th></tr></thead><tbody>
+    ${dates.map(x=>`<tr><td>${shortDate(x)}</td><td>${num(d[x].steps)}</td><td>${num(d[x].active)}</td><td>${inclTraining(x,d[x])?"Yes":"No"}</td></tr>`).join("")}</tbody></table></details>`;
 }
 function appleCard(){
   const d=ahDays(),dates=Object.keys(d).sort(),last=dates[dates.length-1];
@@ -375,7 +387,7 @@ function energyCard(days){
     <div class="legend"><span><i class="sw" style="--c:var(--eat)"></i>Eaten</span><span><i class="sw line" style="--c:var(--burn)"></i>Burned</span><span><i class="sw" style="--c:var(--accent);border-radius:50%;width:8px;height:8px"></i>Training day</span></div>
     <details><summary>Show as table</summary><table class="mini"><thead><tr><th>Day</th><th>Eaten</th><th>Burned</th><th>Balance</th></tr></thead><tbody>${rows}</tbody></table>${days.some(d=>d.partial)?`<p class="muted">* Under half your kJ target, so probably only part-logged.</p>`:""}</details>
     ${scaleCheck()}
-    <details><summary>How kJ burned is worked out</summary><p class="muted" style="margin-top:6px">Everyday burn is your resting rate from age, height, sex and that day's body weight (Mifflin-St Jeor), times 1.2 for normal daily movement. The active kJ from each Training Log session that day is added on top. On days you enter Apple Health figures, it's your resting rate (or Apple's resting energy) plus Apple's active kJ plus your Training Log sessions. Days without food logged, or under half your kJ target (probably part-logged), are left out of the averages. Treat it as an estimate, usually within 10 to 20 percent.</p></details>
+    <details><summary>How kJ burned is worked out</summary><p class="muted" style="margin-top:6px">Everyday burn is your resting rate from age, height, sex and that day's body weight (Mifflin-St Jeor), times 1.2 for normal daily movement. The active kJ from each Training Log session that day is added on top. On days you enter Apple Health figures, it's your resting rate (or Apple's resting energy) plus Apple's active kJ plus your Training Log sessions. On days where Apple's figure already includes your sessions, Apple's figure is used on its own. Days without food logged, or under half your kJ target (probably part-logged), are left out of the averages. Treat it as an estimate, usually within 10 to 20 percent.</p></details>
   </section>`;
 }
 // Compares the estimate with what your scale says over the last 28 days, the way a dietitian would.
@@ -596,9 +608,14 @@ document.addEventListener("click",async e=>{
     if(st===""&&ac==="")return;
     const store=read(AH_KEY)||{days:{}};store.days=store.days||{};const old=store.days[date]||{};
     // Typed figures replace that day's steps and active kJ; anything else stored for the day is kept.
-    store.days[date]=Object.assign({},old,{steps:st===""?(old.steps||0):Math.max(0,Math.round(+st)),active:ac===""?(old.active||0):Math.max(0,Math.round(+ac)),manual:true,at:new Date().toISOString()});
-    try{localStorage.setItem(AH_KEY,JSON.stringify(store));}catch(err){}
-    entryDate=date;render();return;}
+    store.days[date]=Object.assign({},old,{steps:st===""?(old.steps||0):Math.max(0,Math.round(+st)),active:ac===""?(old.active||0):Math.max(0,Math.round(+ac)),inclTraining:document.getElementById("e-incl").checked,manual:true,at:new Date().toISOString()});
+    let ok=true;try{localStorage.setItem(AH_KEY,JSON.stringify(store));ok=(read(AH_KEY)||{}).days[date].at===store.days[date].at;}catch(err){ok=false;}
+    entryDate=date;entryMsg=ok?`Logged for ${date===today()?"today":shortDate(date)}: ${num(store.days[date].steps)} steps, ${num(store.days[date].active)} kJ active`:"";
+    render();
+    if(!ok)document.getElementById("e-out").innerHTML='<div class="note warn"><p>Couldn\'t save on this phone. Try again.</p></div>';
+    else{const el=document.getElementById("e-out");if(el&&el.scrollIntoView)el.scrollIntoView({block:"nearest",behavior:"smooth"});}
+    clearTimeout(window._em);window._em=setTimeout(()=>{entryMsg="";if(document.getElementById("e-save"))document.getElementById("e-save").textContent="Save";},4000);
+    return;}
   if(e.target.id==="e-clear"){const date=document.getElementById("e-date").value;if(!confirm("Remove the steps and active kJ you entered for this day? Your training and food stay as they are."))return;
     const store=read(AH_KEY)||{days:{}};if(store.days)delete store.days[date];try{localStorage.setItem(AH_KEY,JSON.stringify(store));}catch(err){}render();return;}
   if(e.target.id==="goal-save"){const v=+document.getElementById("goal-kg").value;if(!(v>=30&&v<=250))return;
@@ -609,12 +626,12 @@ document.addEventListener("click",async e=>{
   if(e.target.id==="ah-go"){addHealth(document.getElementById("ah-text").value);return;}
 });
 // Refresh when you come back to the page, in case you logged something in the other apps.
-document.addEventListener("change",e=>{if(e.target.id==="e-date"&&e.target.value){entryDate=e.target.value>today()?today():e.target.value;render();}});
+document.addEventListener("change",e=>{if(e.target.id==="e-date"&&e.target.value){entryDate=e.target.value>today()?today():e.target.value;entryMsg="";render();}});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")render();});
 window.addEventListener("pageshow",render);
 /* Update check: a Home Screen app can keep showing an old copy of this page for a while after an update.
    This asks GitHub for the latest copy and, if it's newer, reloads once to show it. Stored data isn't touched. */
-const BUILD="2026-12-23-12";
+const BUILD="2026-12-23-13";
 (function(){try{
   fetch(location.pathname+"?check="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"").then(t=>{
     const m=t.match(/const BUILD="([^"]+)"/);
