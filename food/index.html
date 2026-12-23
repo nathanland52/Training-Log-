@@ -6,13 +6,14 @@
 <title>Food Log</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Food Log">
+<meta name="apple-mobile-web-app-title" content="Training">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#f2f6f3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0c1411" media="(prefers-color-scheme: dark)">
-<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="apple-touch-icon" href="../icon-180.png">
 <link rel="icon" href="icon-180.png">
-<link rel="manifest" href="manifest.json">
+<!-- One app: adding this page to the Home Screen installs the whole Training app -->
+<link rel="manifest" href="../manifest.json">
 <style>
 :root{
   --bg:#f2f6f3; --surface:#fff; --surface-2:#f6f9f7; --ink:#13201a; --muted:#5d6e66; --line:#dfe8e3;
@@ -99,14 +100,15 @@ nav a.on{color:var(--accent);background:var(--accent-soft)}
 .stepper button{width:42px;padding:8px 0}
 svg text{fill:var(--muted);font-size:10px}
 .hidden{display:none}
-.apps{display:flex;gap:8px;margin:2px 0 4px}
-.apps a{font-size:13px;font-weight:650;color:var(--ink);text-decoration:none;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+.apps{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin:8px 0 2px;padding:3px;background:var(--surface-2);border:1px solid var(--line);border-radius:12px}
+.apps a{text-align:center;font-size:14px;font-weight:650;color:var(--muted);text-decoration:none;border-radius:9px;padding:7px 4px}
+.apps a[aria-current="page"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header><h1>Food <span>Log</span></h1><div class="small muted" id="hdr"></div></header>
-  <div class="apps"><a href="../">🏋️ Training</a><a href="../health/">📊 Health</a></div>
+  <nav class="apps" aria-label="Apps"><a href="../">🏋️ Training</a><a href="../food/" aria-current="page">🍽️ Food</a><a href="../health/">📊 Health</a></nav>
   <main id="app"></main>
 </div>
 <nav><div class="in">
@@ -147,6 +149,14 @@ function mealNow(){const h=new Date().getHours();return h<10?"Breakfast":h<14?"L
 function sum(list){return list.reduce((a,e)=>{a.kj+=+e.kj||0;a.protein+=+e.protein||0;a.carbs+=+e.carbs||0;a.fat+=+e.fat||0;a.fibre+=+e.fibre||0;return a;},{kj:0,protein:0,carbs:0,fat:0,fibre:0});}
 function energyText(kj){return fmt(kj)+" kJ"+(db.settings.showKcal?` <span class="muted small">(${fmt(kcal(kj))} Cal)</span>`:"");}
 function exerciseKj(date){const tl=trainingLog();if(!tl||!Array.isArray(tl.sessions))return 0;return tl.sessions.filter(s=>s.date===date).reduce((a,s)=>a+(+s.kj||0),0);}
+// Body weight is shared with Training Log: a new weight entered here is added to Training Log's weight log
+// (one entry per day). Only that entry and the current weight change; nothing else in Training Log is touched.
+function shareWeight(kg){
+  const tl=trainingLog();if(!tl||!(kg>=30&&kg<=250)||+((tl.settings||{}).weightKg)===kg)return;
+  tl.settings=tl.settings||{};const log=(tl.settings.weightLog||[]).filter(x=>x.d!==today());log.push({d:today(),kg});
+  log.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);tl.settings.weightLog=log;tl.settings.weightKg=kg;
+  try{localStorage.setItem(TL_KEY,JSON.stringify(tl));}catch(e){}
+}
 function tlWeight(){const tl=trainingLog();return tl&&tl.settings&&+tl.settings.weightKg||0;}
 
 /* ---------- Starter foods (approximate values per serving, Australian servings) ---------- */
@@ -443,7 +453,7 @@ function renderHistory(){
 /* ---------- Settings ---------- */
 function renderSettings(){
   $("#hdr").textContent="";
-  const S=db.settings,T=S.targets,P=S.profile,key=apiKey(),w=P.weightKg||tlWeight()||"";
+  const S=db.settings,T=S.targets,P=S.profile,key=apiKey(),w=tlWeight()||P.weightKg||"";
   let html=(moveFirst()?moveCard():"")+`<section class="card"><h2>Daily targets</h2>
   <div class="grid2"><label>Energy (kJ)<input id="t-kj" class="num-in" type="number" inputmode="numeric" value="${r0(T.kj)}"></label><label>Protein (g)<input id="t-p" class="num-in" type="number" inputmode="numeric" value="${r0(T.protein)}"></label>
   <label>Carbs (g)<input id="t-c" class="num-in" type="number" inputmode="numeric" value="${r0(T.carbs)}"></label><label>Fat (g)<input id="t-f" class="num-in" type="number" inputmode="numeric" value="${r0(T.fat)}"></label>
@@ -456,7 +466,7 @@ function renderSettings(){
   <label>Weight (kg)<input id="p-w" type="number" inputmode="decimal" value="${esc(w)}"></label>
   <label>Activity<select id="p-act">${[["1.2","Mostly sitting"],["1.375","Light (training 1 to 3 days)"],["1.55","Moderate (3 to 5 days)"],["1.725","Very active (6 to 7 days)"]].map(([v,l])=>`<option value="${v}" ${P.activity===v?"selected":""}>${l}</option>`).join("")}</select></label>
   <label>Goal<select id="p-goal">${[["-0.2","Lose weight"],["-0.1","Lose slowly"],["0","Maintain"],["0.1","Gain slowly"]].map(([v,l])=>`<option value="${v}" ${P.goal===v?"selected":""}>${l}</option>`).join("")}</select></label></div>
-  ${tlWeight()?`<p class="small muted" style="margin-top:6px">Weight comes from your Training Log (${tlWeight()} kg) unless you change it.</p>`:""}
+  ${tlWeight()?`<p class="small muted" style="margin-top:6px">Weight is shared with Training (${tlWeight()} kg) unless you change it.</p>`:""}
   <button class="full" style="margin-top:12px" onclick="calcTargets()">Work out and fill in targets</button><div id="calc-out"></div></details></section>
   <section class="card"><h2>Display</h2>
   <label class="row" style="color:var(--ink)"><input id="o-kcal" type="checkbox" style="width:auto" ${S.showKcal?"checked":""} onchange="db.settings.showKcal=this.checked;save()"> Show Calories next to kJ</label>
@@ -479,6 +489,7 @@ function calcTargets(){
   const sex=$("#p-sex").value,age=+$("#p-age").value,h=+$("#p-h").value,w=+$("#p-w").value,act=+$("#p-act").value,goal=+$("#p-goal").value;
   if(!age||!h||!w){$("#calc-out").innerHTML=`<div class="err">Fill in age, height and weight first.</div>`;return;}
   Object.assign(db.settings.profile,{sex,age:String(age),heightCm:String(h),weightKg:String(w),activity:$("#p-act").value,goal:$("#p-goal").value});
+  shareWeight(w);
   const bmr=10*w+6.25*h-5*age+(sex==="male"?5:-161); // kcal per day
   const kj=Math.round(bmr*act*(1+goal)*4.184/50)*50;
   const protein=Math.round(w*(goal<0?2.0:1.8)), fat=Math.round(kj*0.25/37), carbs=Math.max(0,Math.round((kj-protein*17-fat*37)/17));
@@ -507,17 +518,19 @@ function separateCopy(){return !trainingLog()&&db.entries.length>0;}
 function emptyInside(){return !!trainingLog()&&db.entries.length===0;}
 function moveFirst(){return separateCopy()||emptyInside();}
 function moveNote(){
-  if(separateCopy())return `<div class="note">Your Training app and Health dashboard can't see this copy of Food Log. <a href="#settings" style="color:inherit;font-weight:700">Move it across once</a>, then open Food Log from the Training app.</div>`;
-  if(emptyInside())return `<div class="note">Logged food in a separate Food Log icon before? <a href="#settings" style="color:inherit;font-weight:700">Bring it across once</a> so it shows in Health.</div>`;
+  if(separateCopy())return `<div class="note"><b>Food Log is now part of the Training app.</b> This old icon keeps its own copy of your food log, so move it across once:<br>1. Tap <b>Copy my food log</b>. 2. Open the Training app, tap Food, then <b>Paste my food log</b>. Your log here stays put until you remove this icon.
+    <button class="primary full" style="margin-top:8px" onclick="copyMove(this)">Copy my food log</button></div>`;
+  if(emptyInside())return `<div class="note">Logged food in the old Food Log icon? Copy it there, then paste it here. Pasting only adds, never deletes.
+    <button class="primary full" style="margin-top:8px" onclick="quickPaste(this)">Paste my food log</button><div id="qp-out"></div></div>`;
   return "";
 }
 function moveCard(){
   return `<section class="card" id="move"><h2>Move to the Training app</h2>
   <p class="small muted">Training Log, Food Log and Health work together when Food Log is opened from the Training app. If you logged food in a separate Food Log icon, copy it across once:</p>
-  <ol class="small" style="margin:8px 0;padding-left:20px"><li>In the separate Food Log icon (or in Safari, if you logged there), tap <b>Copy my food data</b>.</li><li>Open the Training app, tap <b>Food Log</b> at the top, then Settings.</li><li>Paste into the box below and tap <b>Paste food data</b>.</li></ol>
-  <button class="full" onclick="copyMove(this)">Copy my food data</button>
-  <label style="margin-top:12px">Paste food data here<textarea id="mv-in" placeholder="Touch and hold, then Paste"></textarea></label>
-  <button class="primary full" style="margin-top:8px" onclick="pasteMove()">Paste food data</button><div id="mv-out"></div></section>`;
+  <ol class="small" style="margin:8px 0;padding-left:20px"><li>In the separate Food Log icon (or in Safari, if you logged there), tap <b>Copy my food log</b>.</li><li>Open the Training app and tap <b>Food</b> at the top, then Settings.</li><li>Paste into the box below and tap <b>Paste my food log</b>.</li></ol>
+  <button class="full" onclick="copyMove(this)">Copy my food log</button>
+  <label style="margin-top:12px">Or paste it here<textarea id="mv-in" placeholder="Touch and hold, then Paste"></textarea></label>
+  <button class="primary full" style="margin-top:8px" onclick="pasteMove()">Paste my food log</button><div id="mv-out"></div></section>`;
 }
 async function copyMove(btn){
   const text=JSON.stringify({app:"food-log",version:1,exported:new Date().toISOString(),...db});
@@ -537,10 +550,17 @@ function mergeFood(d){
   }
   save();return {added,foods,settings};
 }
+async function quickPaste(btn){
+  const out=$("#qp-out");let raw="";
+  try{raw=await navigator.clipboard.readText();}catch(e){}
+  if(!raw){location.hash="#settings";return;} // can't read the clipboard here: use the paste box in Settings
+  let r;try{r=mergeFood(JSON.parse(raw));}catch(e){out.innerHTML='<div class="err">That isn\'t Food Log data. Tap Copy my food log in the old icon first.</div>';return;}
+  toast(`Added ${r.added} logged item${r.added===1?"":"s"}`);render();
+}
 function pasteMove(){
   const out=$("#mv-out"),raw=$("#mv-in").value.trim();
   if(!raw){out.innerHTML='<div class="err">Paste the copied food data into the box first.</div>';return;}
-  let r;try{r=mergeFood(JSON.parse(raw));}catch(e){out.innerHTML='<div class="err">That isn\'t Food Log data. Tap Copy my food data in the other Food Log first.</div>';return;}
+  let r;try{r=mergeFood(JSON.parse(raw));}catch(e){out.innerHTML='<div class="err">That isn\'t Food Log data. Tap Copy my food log in the old icon first.</div>';return;}
   out.innerHTML=`<div class="ok">Added ${r.added} logged item${r.added===1?"":"s"} and ${r.foods} saved food${r.foods===1?"":"s"}${r.settings?", plus your targets":""}. Nothing was removed.</div>`;
   $("#mv-in").value="";
 }
