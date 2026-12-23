@@ -177,7 +177,7 @@ table.mini th{color:var(--muted);font-weight:500}
     <h1>Training Log</h1>
     <div class="status" id="status">Loading…</div>
   </header>
-  <div class="apps" role="navigation" aria-label="Apps"><a href="./?v=2026-12-23-10" aria-current="page">🏋️ Training</a><a href="food/?v=2026-12-23-10">🍽️ Food</a><a href="health/?v=2026-12-23-10">📊 Health</a></div>
+  <div class="apps" role="navigation" aria-label="Apps"><a href="./?v=2026-12-23-11" aria-current="page">🏋️ Training</a><a href="food/?v=2026-12-23-11">🍽️ Food</a><a href="health/?v=2026-12-23-11">📊 Health</a></div>
   <main id="view"></main>
 </div>
 <nav aria-label="Sections">
@@ -1268,7 +1268,7 @@ async function saveDraft(){
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
 /* Update check: a Home Screen app can keep showing an old copy of this page for a while after an update.
    This asks GitHub for the latest copy and, if it's newer, reloads once to show it. Stored data isn't touched. */
-const BUILD="2026-12-23-10";
+const BUILD="2026-12-23-11";
 (function(){try{
   fetch(location.pathname+"?check="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"").then(t=>{
     const m=t.match(/const BUILD="([^"]+)"/);
