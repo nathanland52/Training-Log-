@@ -108,6 +108,15 @@ table.mini th{color:var(--muted);font-weight:500}
 .lift .chg{font-size:13px;text-align:right;font-weight:600}
 .up{color:var(--good)} .down{color:var(--crit)}
 .lift svg{grid-column:1/-1;width:100%;height:34px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.cal-h{font-size:12px;color:var(--muted);font-weight:600}
+.cal-d{background:var(--surface-2);border-radius:8px;padding:4px 0 5px;min-height:40px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:13px;font-variant-numeric:tabular-nums}
+.cal-d.now{outline:2px solid var(--accent)}
+.cal-d.fut{opacity:.4}
+.cal-d div{display:flex;gap:2px}
+.cal-d i{width:6px;height:6px;border-radius:50%;display:block}
+.cal-nav{font:inherit;font-size:20px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;width:40px;height:34px;cursor:pointer}
+.cal-nav:disabled{opacity:.35}
 .seg-btn{font:inherit;font-weight:600;border-radius:12px;border:0;background:var(--grad);color:#fff;padding:10px 14px;cursor:pointer}
 </style>
 </head>
@@ -117,13 +126,13 @@ table.mini th{color:var(--muted);font-weight:500}
     <h1>Health</h1>
     <div class="status" id="status">Reads Training Log and Food Log on this phone</div>
   </header>
-  <div class="apps" role="navigation" aria-label="Apps"><a href="../?v=2026-12-23-9">🏋️ Training</a><a href="../food/?v=2026-12-23-9">🍽️ Food</a><a href="../health/?v=2026-12-23-9" aria-current="page">📊 Health</a></div>
+  <div class="apps" role="navigation" aria-label="Apps"><a href="../?v=2026-12-23-10">🏋️ Training</a><a href="../food/?v=2026-12-23-10">🍽️ Food</a><a href="../health/?v=2026-12-23-10" aria-current="page">📊 Health</a></div>
   <main id="view"></main>
 </div>
 <script>
 "use strict";
 /* Reads both apps' data from this phone. Nothing here is saved or sent anywhere. */
-const TL_KEY="training-log-v1", FL_KEY="food-log-v1", AH_KEY="apple-health-v1";
+const TL_KEY="training-log-v1", FL_KEY="food-log-v1", AH_KEY="apple-health-v1", HS_KEY="health-settings-v1";
 // Activities that count as a training day. Walks and stretching don't.
 const TRAINING_TYPES=new Set(["weights","bjj","muaythai","rugbytrain","rugbygame","run","cardio","circuit"]);
 // Key lifts, shown when logged. Ratio = estimated one-rep max divided by body weight.
@@ -142,7 +151,8 @@ function num(n){return Math.round(+n||0).toLocaleString("en-AU");}
 function signed(n){n=Math.round(n);return (n>0?"+":n<0?"−":"")+Math.abs(n).toLocaleString("en-AU");}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 
-let tl=null, fl=null, ah=null, range=7;
+let tl=null, fl=null, ah=null, hs=null, range=7, calMonth=null;
+const TYPE_NAME={weights:"Weights",bjj:"Jiu jitsu",muaythai:"Muay Thai",rugbytrain:"Rugby training",rugbygame:"Rugby game",walk:"Walk",run:"Run",cardio:"Cardio",circuit:"Circuit",mobility:"Mobility"};
 
 /* ---------- Apple Health (via a Shortcut that copies the day's totals) ----------
    Stored in its own key, by date. A newer copy of the same day keeps the higher figures, so nothing goes backwards. */
@@ -293,7 +303,7 @@ function setupNotes(){
       <ol class="steps"><li>Open the old Food Log icon (or Food Log in Safari, if you logged there) and tap <b>Copy my food log</b>.</li>
       <li>Come back here, tap <b>Food</b> at the top and tap <b>Paste my food log</b>.</li>
       <li>Check your food shows here, then remove the old Food Log icon. Pasting only adds, so nothing is lost.</li></ol>
-      <p>If you haven't logged any food yet, just start logging from <b>Food</b> below.</p></section>`;
+      <p>If you haven't logged any food yet, just start logging from <b>Food</b> at the top.</p></section>`;
   }
   if(!haveTrain)h+=`<section class="note"><b>No training data found</b><p>This page reads the Training app on this phone. Open Health from the Training app so it can see your sessions and weight.</p></section>`;
   if(haveFood&&!profileReady())h+=`<section class="note warn"><p>Set your age and height in Food Log Settings, under Work out targets for me. Until then, the kJ burned figure is a rough guess from body weight alone.</p></section>`;
@@ -472,12 +482,89 @@ function liftsCard(log){
   </section>`;
 }
 
+
+/* ---------- Today at a glance ---------- */
+function todayCard(log){
+  const t=today(),d=dayData(t,log),T=targets(),addEx=!!((fl&&fl.settings)||{}).addExercise;
+  const kjT=(+T.kj||0)+(addEx?d.active:0),pT=+T.protein||0;
+  const ss=sessions().filter(s=>s.date===t);
+  const left=(v,tg,unit)=>tg?`<b>${num(Math.abs(tg-v))}</b><span>${unit} ${tg-v>=0?"left":"over"}</span>`:`<b>${num(v)}</b><span>${unit} so far</span>`;
+  const trained=ss.length?ss.map(s=>TYPE_NAME[s.type]||s.type).join(", "):"Not yet";
+  return `<section class="card hero"><div><div class="muted">${new Date().toLocaleDateString("en-AU",{weekday:"long",day:"numeric",month:"long"})}</div><div class="headline">Today</div></div>
+    <div class="stats"><div>${left(d.eaten,kjT,"kJ")}</div><div>${left(d.protein,pT,"g protein")}</div><div><b>${d.steps!=null?num(d.steps):"–"}</b><span>steps</span></div></div>
+    <p class="muted">Trained: ${esc(trained)}${d.logged?" · "+num(d.eaten)+" kJ eaten":" · no food logged yet"}${d.steps==null?" · steps come in from Apple Health":""}</p></section>`;
+}
+/* ---------- Last 7 days in plain words ---------- */
+function summaryCard(log){
+  const t=today(),days=[];for(let i=7;i>=1;i--)days.push(dayData(addDays(t,-i),log));
+  const lines=[],ss=sessions().filter(s=>s.date>=days[0].date&&s.date<t);
+  const by={};ss.forEach(s=>{const n=TYPE_NAME[s.type]||s.type;by[n]=(by[n]||0)+1;});
+  lines.push(ss.length?`You trained ${ss.length} time${ss.length===1?"":"s"}: ${Object.entries(by).map(([n,c])=>c+" "+n.toLowerCase()).join(", ")}.`:"No training logged in the last 7 days.");
+  const full=days.filter(d=>d.logged&&!d.partial),pT=+targets().protein||0;
+  if(full.length){
+    const bal=full.reduce((a,d)=>a+d.eaten-d.burned,0)/full.length;
+    lines.push(`Food logged on ${full.length} of 7 days, averaging ${signed(bal)} kJ a day against what you burned.`);
+    if(pT){const tr=full.filter(d=>d.training),hit=x=>x.filter(d=>d.protein>=pT*0.95).length;
+      if(tr.length)lines.push(`Protein target hit on ${hit(tr)} of ${tr.length} training day${tr.length===1?"":"s"}${full.length>tr.length?" and "+hit(full.filter(d=>!d.training))+" of "+(full.length-tr.length)+" other days":""}.`);
+      else lines.push(`Protein target hit on ${hit(full)} of ${full.length} days.`);}
+  }else lines.push("No full days of food logged, so there's no energy or protein picture yet.");
+  const wAvg=(a,b)=>{const p=log.filter(x=>x.d>=a&&x.d<=b);return p.length?p.reduce((s,x)=>s+x.kg,0)/p.length:null;};
+  const w1=wAvg(days[0].date,addDays(t,-1)),w0=wAvg(addDays(t,-14),addDays(t,-8));
+  if(w1!=null&&w0!=null){const dlt=w1-w0;lines.push(Math.abs(dlt)<0.1?`Weight steady at about ${w1.toFixed(1)} kg.`:`Weight ${dlt<0?"down":"up"} ${Math.abs(dlt).toFixed(1)} kg on the week before, averaging ${w1.toFixed(1)} kg.`);}
+  else if(w1!=null)lines.push(`Weight averaged ${w1.toFixed(1)} kg.`);
+  const st=days.filter(d=>d.steps);if(st.length)lines.push(`Steps averaged ${num(st.reduce((a,d)=>a+d.steps,0)/st.length)} a day.`);
+  return `<section class="card"><div class="card-head"><h2>Last 7 days</h2><span class="ico" aria-hidden="true">📝</span></div>
+    <ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px">${lines.map(l=>`<li>${esc(l)}</li>`).join("")}</ul></section>`;
+}
+/* ---------- Goal weight ---------- */
+function goalCard(log){
+  const g=(hs&&+hs.goalKg)||0,t=today();
+  const recent=log.filter(p=>p.d>=addDays(t,-27)),cur=log.length?log[log.length-1].kg:0;
+  const form=`<div style="display:flex;gap:8px;align-items:flex-end"><label style="flex:1;font-size:14px;color:var(--muted)">Goal weight (kg)<input id="goal-kg" type="number" inputmode="decimal" min="30" max="250" step="0.1" value="${g||""}" style="font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);margin-top:4px"></label><button class="seg-btn" id="goal-save">Save</button></div>`;
+  if(!g)return `<section class="card"><div class="card-head"><h2>Goal weight</h2><span class="ico" aria-hidden="true">🎯</span></div><p class="muted">Set a goal and you'll see when you'd reach it at your current pace.</p>${form}</section>`;
+  let body="";
+  if(!cur)body=`<p class="muted">Log your weight in Training to track progress.</p>`;
+  else{
+    const start=+hs.startKg||cur,togo=cur-g,span=Math.abs(start-g)||1,pct=Math.max(0,Math.min(100,(1-Math.abs(togo)/span)*100));
+    let proj="";
+    if(Math.abs(togo)<0.3)proj="You're at your goal. Nice work.";
+    else if(recent.length<4||dayDiff(recent[0].d,recent[recent.length-1].d)<14)proj="Weigh in at least 4 times across 2 weeks and a projected date shows here.";
+    else{const k=slope(recent);
+      if(Math.abs(k)<0.002||Math.sign(k)!==Math.sign(-togo))proj=`At your current pace you're ${Math.abs(k)<0.002?"holding steady":"moving away from it"}, so there's no date yet.`;
+      else{const days=Math.round(Math.abs(togo/k)),when=addDays(t,days);
+        proj=`At your current pace of ${Math.abs(k*7).toFixed(2)} kg a week, you'd reach it around <b>${new Date(when+"T00:00").toLocaleDateString("en-AU",{day:"numeric",month:"long",year:"numeric"})}</b> (${Math.round(days/7)} weeks).`+(Math.abs(k*7)/cur*100>1?" That pace is faster than the 0.5 to 1% a week that usually keeps strength.":"");}
+    }
+    body=`<div><span style="font-family:var(--display);font-size:34px;font-weight:800">${Math.abs(togo).toFixed(1)} kg</span> <span class="muted">to go (${cur.toFixed(1)} now, goal ${g.toFixed(1)})</span></div>
+      <div style="height:10px;border-radius:99px;background:var(--surface-2);overflow:hidden"><div style="height:100%;width:${pct.toFixed(0)}%;background:var(--grad)"></div></div>
+      <p class="muted">${proj}</p>`;
+  }
+  return `<section class="card"><div class="card-head"><h2>Goal weight</h2><span class="ico" aria-hidden="true">🎯</span></div>${body}<details><summary>Change goal</summary><div style="margin-top:8px">${form}</div></details></section>`;
+}
+/* ---------- Consistency calendar ---------- */
+function streak(test){let n=0,d=today();if(!test(d))d=addDays(d,-1);while(test(d)&&n<1000){n++;d=addDays(d,-1);}return n;}
+function calendarCard(log){
+  const t=today(),m=calMonth||t.slice(0,7),[y,mo]=m.split("-").map(Number),first=m+"-01";
+  const dim=new Date(y,mo,0).getDate(),lead=(new Date(y,mo-1,1).getDay()+6)%7,pT=+targets().protein||0;
+  const trainedOn=new Set(sessions().filter(s=>TRAINING_TYPES.has(s.type)).map(s=>s.date));
+  let cells="";for(let i=0;i<lead;i++)cells+=`<div></div>`;
+  for(let i=1;i<=dim;i++){const d=m+"-"+String(i).padStart(2,"0"),x=dayData(d,log),fut=d>t;
+    const marks=fut?"":`${trainedOn.has(d)?'<i style="background:var(--accent)"></i>':""}${x.logged&&!x.partial?'<i style="background:var(--eat)"></i>':""}${pT&&x.logged&&x.protein>=pT*0.95?'<i style="background:var(--prot)"></i>':""}`;
+    cells+=`<div class="cal-d${d===t?" now":""}${fut?" fut":""}"><span>${i}</span><div>${marks}</div></div>`;}
+  const prevM=new Date(y,mo-2,1),nextM=new Date(y,mo,1),ym=dt=>dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0");
+  const foodS=streak(d=>{const x=dayData(d,log);return x.logged&&!x.partial;}),protS=pT?streak(d=>{const x=dayData(d,log);return x.logged&&x.protein>=pT*0.95;}):0;
+  const weeks=new Set([...trainedOn].map(weekStart));let w=weekStart(t);if(!weeks.has(w))w=addDays(w,-7);let wk=0;while(weeks.has(w)&&wk<500){wk++;w=addDays(w,-7);}
+  return `<section class="card"><div class="card-head"><h2>Consistency</h2><span class="ico" aria-hidden="true">📅</span></div>
+    <div class="pair" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><small>Training weeks</small><b>${wk}</b><small>in a row</small></div><div class="tile"><small>Food logged</small><b>${foodS}</b><small>days in a row</small></div><div class="tile"><small>Protein hit</small><b>${protS}</b><small>days in a row</small></div></div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><button class="cal-nav" data-cal="${ym(prevM)}" aria-label="Previous month">‹</button><b>${new Date(y,mo-1,1).toLocaleDateString("en-AU",{month:"long",year:"numeric"})}</b><button class="cal-nav" data-cal="${ym(nextM)}" aria-label="Next month" ${m>=t.slice(0,7)?"disabled":""}>›</button></div>
+    <div class="cal">${"MTWTFSS".split("").map(l=>`<div class="cal-h">${l}</div>`).join("")}${cells}</div>
+    <div class="legend"><span><i class="sw" style="--c:var(--accent);border-radius:50%;width:8px;height:8px"></i>Trained</span><span><i class="sw" style="--c:var(--eat);border-radius:50%;width:8px;height:8px"></i>Food logged</span><span><i class="sw" style="--c:var(--prot);border-radius:50%;width:8px;height:8px"></i>Protein hit</span></div></section>`;
+}
 /* ---------- Page ---------- */
 function render(){
-  tl=read(TL_KEY);fl=read(FL_KEY);ah=read(AH_KEY);
+  tl=read(TL_KEY);fl=read(FL_KEY);ah=read(AH_KEY);hs=read(HS_KEY)||{};
   const theme=tl&&tl.settings&&tl.settings.theme;if(theme==="light"||theme==="dark")document.documentElement.dataset.theme=theme;
   const log=weightLog(),days=daysBack(range).map(d=>dayData(d,log));
-  document.getElementById("view").innerHTML=setupNotes()+rangeSeg()+energyCard(days)+stepsCard(days)+proteinCard(days)+weightCard(log)+liftsCard(log)+appleCard();
+  document.getElementById("view").innerHTML=setupNotes()+todayCard(log)+summaryCard(log)+goalCard(log)+rangeSeg()+energyCard(days)+stepsCard(days)+proteinCard(days)+weightCard(log)+calendarCard(log)+liftsCard(log)+appleCard();
 }
 function addHealth(text){
   const out=document.getElementById("ah-out"),rows=parseHealth(text);
@@ -489,6 +576,11 @@ document.addEventListener("click",async e=>{
   const b=e.target.closest("[data-range]");if(b){range=+b.dataset.range;render();return;}
   if(e.target.id==="ah-paste"){let t="";try{t=await navigator.clipboard.readText();}catch(err){}
     if(t)addHealth(t);else{document.getElementById("ah-manual").open=true;document.getElementById("ah-out").innerHTML='<div class="note"><p>Couldn\'t read the clipboard here. Paste into the box below instead.</p></div>';}return;}
+  if(e.target.id==="goal-save"){const v=+document.getElementById("goal-kg").value;if(!(v>=30&&v<=250))return;
+    const log=weightLog(),cur=log.length?log[log.length-1].kg:v,old=read(HS_KEY)||{};
+    const next=Object.assign({},old,{goalKg:v,startKg:old.startKg&&old.goalKg?old.startKg:cur,setOn:old.setOn||today()});
+    try{localStorage.setItem(HS_KEY,JSON.stringify(next));}catch(err){}render();return;}
+  const c=e.target.closest("[data-cal]");if(c&&!c.disabled){calMonth=c.dataset.cal;render();return;}
   if(e.target.id==="ah-go"){addHealth(document.getElementById("ah-text").value);return;}
 });
 // Refresh when you come back to the page, in case you logged something in the other apps.
@@ -496,7 +588,7 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 window.addEventListener("pageshow",render);
 /* Update check: a Home Screen app can keep showing an old copy of this page for a while after an update.
    This asks GitHub for the latest copy and, if it's newer, reloads once to show it. Stored data isn't touched. */
-const BUILD="2026-12-23-9";
+const BUILD="2026-12-23-10";
 (function(){try{
   fetch(location.pathname+"?check="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"").then(t=>{
     const m=t.match(/const BUILD="([^"]+)"/);
