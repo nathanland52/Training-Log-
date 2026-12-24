@@ -126,7 +126,7 @@ table.mini th{color:var(--muted);font-weight:500}
     <h1>Health</h1>
     <div class="status" id="status">Reads Training Log and Food Log on this phone</div>
   </header>
-  <div class="apps" role="navigation" aria-label="Apps"><a href="../?v=2026-12-23-13">🏋️ Training</a><a href="../food/?v=2026-12-23-13">🍽️ Food</a><a href="../health/?v=2026-12-23-13" aria-current="page">📊 Health</a></div>
+  <div class="apps" role="navigation" aria-label="Apps"><a href="../?v=2026-12-24-1">🏋️ Training</a><a href="../food/?v=2026-12-24-1">🍽️ Food</a><a href="../health/?v=2026-12-24-1" aria-current="page">📊 Health</a></div>
   <main id="view"></main>
 </div>
 <script>
@@ -212,6 +212,18 @@ function baseBurn(w){
 // Energy a session used above resting. Training Log stores total kJ = MET × kg × hours × 4.184.
 function activeKj(s){const kg=+s.weightKg||0,h=(+s.minutes||0)/60;return Math.max(0,Math.round((+s.kj||0)-kg*h*4.184));}
 function targets(){return ((fl&&fl.settings)||{}).targets||{};}
+// Daily ranges, from published guidance: protein 1.6 to 2.2 g per kg of body weight (Morton et al. 2018 review of
+// protein for strength training), energy within 5% either side of your kJ target, carbs 45 to 65% and fat 20 to 35%
+// of energy (Australian NHMRC ranges), fibre at least 30 g (25 g for women). Saved targets are kept as they are.
+function rangesFor(T,w,sex,extraKj){
+  const kj=(+T.kj||0)+(extraKj||0),r50=v=>Math.round(v/50)*50;
+  const p=w>0?[Math.round(w*1.6),Math.round(w*2.2)]:[Math.round((+T.protein||0)*0.85),Math.round((+T.protein||0)*1.1)];
+  return {kj:[r50(kj*0.95),r50(kj*1.05)],protein:p,carbs:[Math.round(kj*0.45/17),Math.round(kj*0.65/17)],fat:[Math.round(kj*0.20/37),Math.round(kj*0.35/37)],fibre:[sex==="female"?25:30,null]};
+}
+function rangeText(r,unit){return r[1]==null?`${Math.round(r[0]).toLocaleString("en-AU")}+ ${unit}`:`${Math.round(r[0]).toLocaleString("en-AU")}–${Math.round(r[1]).toLocaleString("en-AU")} ${unit}`;}
+function rangesOn(w,extraKj){return rangesFor(targets(),w,profile().sex,extraKj);}
+// Protein counts as hit once a day reaches the bottom of its range (1.6 g per kg of that day's weight).
+function protLo(d){return rangesOn(d.w||0,0).protein[0];}
 // A day well under your kJ target was probably only part-logged, so it's left out of averages.
 const PART_LOGGED=0.5;
 function dayData(date,log){
@@ -258,9 +270,9 @@ function energyChart(days){
   });
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="kJ eaten each day as bars, kJ burned as lines">${g}</svg>`;
 }
-function proteinChart(days,target){
+function proteinChart(days,r){
   const W=320,H=130,top=10,bot=22,left=4,right=4,h=H-top-bot;
-  const max=Math.max(target||0,...days.map(d=>d.protein),1)*1.12;
+  const max=Math.max(r[1]||r[0]||0,...days.map(d=>d.protein),1)*1.12;
   const bw=(W-left-right)/days.length,y=v=>top+h-(v/max)*h;
   let g="";
   days.forEach((d,i)=>{
@@ -270,8 +282,8 @@ function proteinChart(days,target){
     if(d.training)g+=`<circle cx="${cx.toFixed(1)}" cy="${(H-16).toFixed(1)}" r="2.5" fill="var(--accent)"/>`;
     if(days.length<=14||i%5===0||i===days.length-1)g+=`<text x="${cx.toFixed(1)}" y="${H-3}" text-anchor="middle">${days.length<=7?dayLetter(d.date):shortDate(d.date).split(" ")[0]}</text>`;
   });
-  if(target)g+=`<line x1="${left}" x2="${W-right}" y1="${y(target).toFixed(1)}" y2="${y(target).toFixed(1)}" stroke="var(--ink)" stroke-width="1.2" stroke-dasharray="4 3" opacity=".6"/><text x="${W-right}" y="${(y(target)-3).toFixed(1)}" text-anchor="end">${num(target)} g target</text>`;
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Protein each day against your target">${g}</svg>`;
+  if(r[0]&&r[1])g=`<rect x="${left}" width="${W-left-right}" y="${y(r[1]).toFixed(1)}" height="${(y(r[0])-y(r[1])).toFixed(1)}" fill="var(--good)" opacity=".12"/>`+g+`<line x1="${left}" x2="${W-right}" y1="${y(r[0]).toFixed(1)}" y2="${y(r[0]).toFixed(1)}" stroke="var(--ink)" stroke-width="1" stroke-dasharray="4 3" opacity=".5"/><text x="${W-right}" y="${(y(r[1])-3).toFixed(1)}" text-anchor="end">${num(r[0])}–${num(r[1])} g range</text>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Protein each day against your range">${g}</svg>`;
 }
 function weightChart(points,avg,from,to){
   const W=320,H=140,top=12,bot=20,left=30,right=6,h=H-top-bot,span=Math.max(1,dayDiff(from,to));
@@ -409,32 +421,33 @@ function proteinCard(days){
   const target=+(((fl&&fl.settings)||{}).targets||{}).protein||0, set=!!((fl&&fl.settings)||{}).targetsSet;
   const logged=forAverage(days);
   if(!logged.length)return "";
-  const grp=list=>{if(!list.length)return null;const avg=list.reduce((a,d)=>a+d.protein,0)/list.length,hit=list.filter(d=>target&&d.protein>=target*0.95).length,
-    gkg=list.reduce((a,d)=>a+(d.w?d.protein/d.w:0),0)/list.length;return {avg,hit,n:list.length,gkg};};
+  const grp=list=>{if(!list.length)return null;const avg=list.reduce((a,d)=>a+d.protein,0)/list.length,hit=list.filter(d=>d.protein>=protLo(d)).length,
+    lo=list.reduce((a,d)=>a+protLo(d),0)/list.length,gkg=list.reduce((a,d)=>a+(d.w?d.protein/d.w:0),0)/list.length;return {avg,hit,n:list.length,gkg,lo};};
   const tr=grp(logged.filter(d=>d.training)),rest=grp(logged.filter(d=>!d.training));
-  const tile=(label,g)=>g?`<div class="tile ${target?(g.avg>=target*.95?"good":"warn"):""}"><small>${label}</small><b>${num(g.avg)} g</b><small>${g.gkg?g.gkg.toFixed(1)+" g per kg · ":""}${target?"hit target "+g.hit+" of "+g.n:g.n+" day"+(g.n===1?"":"s")}</small></div>`:`<div class="tile"><small>${label}</small><b>–</b><small>none logged</small></div>`;
+  const tile=(label,g)=>g?`<div class="tile ${g.lo?(g.avg>=g.lo?"good":"warn"):""}"><small>${label}</small><b>${num(g.avg)} g</b><small>${g.gkg?g.gkg.toFixed(1)+" g per kg · ":""}${g.lo?"in range "+g.hit+" of "+g.n:g.n+" day"+(g.n===1?"":"s")}</small></div>`:`<div class="tile"><small>${label}</small><b>–</b><small>none logged</small></div>`;
   let msg="";
-  if(target){
-    const short=[tr&&target-tr.avg>5?["training days",target-tr.avg]:null,rest&&target-rest.avg>5?["other days",target-rest.avg]:null].filter(Boolean);
-    msg=short.length?"You're about "+short.map(([l,g])=>num(g)+" g short on "+l).join(" and ")+". Muscle repair carries on through rest days, so the target applies every day.":`You're meeting your ${num(target)} g target on training and other days.`;
+  const R=rangesOn(logged[logged.length-1].w||0,0);
+  if(R.protein[0]){
+    const short=[tr&&tr.lo-tr.avg>5?["training days",tr.lo-tr.avg]:null,rest&&rest.lo-rest.avg>5?["other days",rest.lo-rest.avg]:null].filter(Boolean);
+    msg=short.length?"You're about "+short.map(([l,g])=>num(g)+" g under the bottom of your range on "+l).join(" and ")+". Muscle repair carries on through rest days, so the range applies every day.":`You're in your ${rangeText(R.protein,"g")} range on training and other days.`;
   }
   // Spread: how many meals a day reach about 0.4 g per kg, a level shown to make good use of protein for muscle.
   const w=logged[logged.length-1].w,per=w?Math.round(w*0.4/5)*5:30;
   const spread=logged.reduce((a,d)=>a+Object.values(d.meals).filter(v=>v>=per).length,0)/logged.length;
   const carbs=list=>list.length&&list[0].w?list.reduce((a,d)=>a+d.carbs/(d.w||1),0)/list.length:null;
   const ct=carbs(logged.filter(d=>d.training)),co=carbs(logged.filter(d=>!d.training));
-  const fibreT=+targets().fibre||0,fibre=logged.reduce((a,d)=>a+d.fibre,0)/logged.length;
+  const fibreT=R.fibre[0],fibre=logged.reduce((a,d)=>a+d.fibre,0)/logged.length;
   return `<section class="card"><div class="card-head"><h2>Protein</h2><span class="ico" aria-hidden="true">🥩</span></div>
     <div class="pair">${tile("Training days",tr)}${tile("Other days",rest)}</div>
-    ${proteinChart(days,target)}
+    ${proteinChart(days,R.protein)}
     <div class="legend"><span><i class="sw" style="--c:var(--prot)"></i>Training day</span><span><i class="sw" style="--c:var(--prot);opacity:.45"></i>Other day</span></div>
-    ${msg?`<p class="muted">${msg}</p>`:""}${set?"":`<p class="muted">Your protein target is still Food Log's placeholder. Set your targets in Food Log Settings.</p>`}
+    ${msg?`<p class="muted">${msg}</p>`:""}<p class="muted">Range: 1.6 to 2.2 g per kg of body weight, the amount research shows supports strength and muscle gains. Above 1.6 g per kg the extra benefit is small.</p>
     <p class="muted"><b>Spread:</b> on average ${spread.toFixed(1)} meal${spread>=0.95&&spread<1.05?" a day reaches":"s a day reach"} about ${per} g of protein. Three or four such meals or snacks across the day suits muscle building better than one big serve.</p>
   </section>
   <section class="card"><div class="card-head"><h2>Fuel</h2><span class="ico" aria-hidden="true">🍚</span></div>
     <div class="pair"><div class="tile"><small>Carbs, training days</small><b>${ct!=null?ct.toFixed(1):"–"}</b><small>g per kg body weight</small></div><div class="tile"><small>Carbs, other days</small><b>${co!=null?co.toFixed(1):"–"}</b><small>g per kg body weight</small></div></div>
     <p class="muted">For reference, sports nutrition guidelines put moderate daily training at about 3 to 5 g of carbs per kg, more on hard jiu jitsu or Muay Thai days. Going well under that on hard days tends to show up as flat sessions.</p>
-    <div class="tile ${fibreT?(fibre>=fibreT*.9?"good":"warn"):""}"><small>Fibre</small><b>${num(fibre)} g</b><small>a day${fibreT?", target "+num(fibreT)+" g":""}</small></div>
+    <div class="tile ${fibre>=fibreT?"good":"warn"}"><small>Fibre</small><b>${num(fibre)} g</b><small>a day, aim for ${num(fibreT)} g or more</small></div>
   </section>`;
 }
 function weightCard(log){
@@ -512,12 +525,12 @@ function liftsCard(log){
 /* ---------- Today at a glance ---------- */
 function todayCard(log){
   const t=today(),d=dayData(t,log),T=targets(),addEx=!!((fl&&fl.settings)||{}).addExercise;
-  const kjT=(+T.kj||0)+(addEx?d.active:0),pT=+T.protein||0;
+  const R=rangesOn(d.w,addEx?d.active:0);
   const ss=sessions().filter(s=>s.date===t);
-  const left=(v,tg,unit)=>tg?`<b>${num(Math.abs(tg-v))}</b><span>${unit} ${tg-v>=0?"left":"over"}</span>`:`<b>${num(v)}</b><span>${unit} so far</span>`;
+  const left=(v,r,unit)=>!r[1]?`<b>${num(v)}</b><span>${unit} so far</span>`:v<r[0]?`<b style="font-size:20px">${num(r[0]-v)}–${num(r[1]-v)}</b><span>${unit} to go</span>`:v>r[1]?`<b>${num(v-r[1])}</b><span>${unit} over range</span>`:`<b>✓</b><span>${unit} in range</span>`;
   const trained=ss.length?ss.map(s=>TYPE_NAME[s.type]||s.type).join(", "):"Not yet";
   return `<section class="card hero"><div><div class="muted">${new Date().toLocaleDateString("en-AU",{weekday:"long",day:"numeric",month:"long"})}</div><div class="headline">Today</div></div>
-    <div class="stats"><div>${left(d.eaten,kjT,"kJ")}</div><div>${left(d.protein,pT,"g protein")}</div><div><b>${d.steps!=null?num(d.steps):"–"}</b><span>steps</span></div></div>
+    <div class="stats"><div>${left(d.eaten,R.kj,"kJ")}</div><div>${left(d.protein,R.protein,"g protein")}</div><div><b>${d.steps!=null?num(d.steps):"–"}</b><span>steps</span></div></div>
     <p class="muted">Trained: ${esc(trained)}${d.logged?" · "+num(d.eaten)+" kJ eaten":" · no food logged yet"}${d.steps==null?" · steps come in from Apple Health":""}</p></section>`;
 }
 /* ---------- Last 7 days in plain words ---------- */
@@ -526,13 +539,13 @@ function summaryCard(log){
   const lines=[],ss=sessions().filter(s=>s.date>=days[0].date&&s.date<t);
   const by={};ss.forEach(s=>{const n=TYPE_NAME[s.type]||s.type;by[n]=(by[n]||0)+1;});
   lines.push(ss.length?`You trained ${ss.length} time${ss.length===1?"":"s"}: ${Object.entries(by).map(([n,c])=>c+" "+n.toLowerCase()).join(", ")}.`:"No training logged in the last 7 days.");
-  const full=days.filter(d=>d.logged&&!d.partial),pT=+targets().protein||0;
+  const full=days.filter(d=>d.logged&&!d.partial),pT=true;
   if(full.length){
     const bal=full.reduce((a,d)=>a+d.eaten-d.burned,0)/full.length;
     lines.push(`Food logged on ${full.length} of 7 days, averaging ${signed(bal)} kJ a day against what you burned.`);
-    if(pT){const tr=full.filter(d=>d.training),hit=x=>x.filter(d=>d.protein>=pT*0.95).length;
-      if(tr.length)lines.push(`Protein target hit on ${hit(tr)} of ${tr.length} training day${tr.length===1?"":"s"}${full.length>tr.length?" and "+hit(full.filter(d=>!d.training))+" of "+(full.length-tr.length)+" other days":""}.`);
-      else lines.push(`Protein target hit on ${hit(full)} of ${full.length} days.`);}
+    if(pT){const tr=full.filter(d=>d.training),hit=x=>x.filter(d=>d.protein>=protLo(d)).length;
+      if(tr.length)lines.push(`Protein in range on ${hit(tr)} of ${tr.length} training day${tr.length===1?"":"s"}${full.length>tr.length?" and "+hit(full.filter(d=>!d.training))+" of "+(full.length-tr.length)+" other days":""}.`);
+      else lines.push(`Protein in range on ${hit(full)} of ${full.length} days.`);}
   }else lines.push("No full days of food logged, so there's no energy or protein picture yet.");
   const wAvg=(a,b)=>{const p=log.filter(x=>x.d>=a&&x.d<=b);return p.length?p.reduce((s,x)=>s+x.kg,0)/p.length:null;};
   const w1=wAvg(days[0].date,addDays(t,-1)),w0=wAvg(addDays(t,-14),addDays(t,-8));
@@ -570,20 +583,20 @@ function goalCard(log){
 function streak(test){let n=0,d=today();if(!test(d))d=addDays(d,-1);while(test(d)&&n<1000){n++;d=addDays(d,-1);}return n;}
 function calendarCard(log){
   const t=today(),m=calMonth||t.slice(0,7),[y,mo]=m.split("-").map(Number),first=m+"-01";
-  const dim=new Date(y,mo,0).getDate(),lead=(new Date(y,mo-1,1).getDay()+6)%7,pT=+targets().protein||0;
+  const dim=new Date(y,mo,0).getDate(),lead=(new Date(y,mo-1,1).getDay()+6)%7,pT=true;
   const trainedOn=new Set(sessions().filter(s=>TRAINING_TYPES.has(s.type)).map(s=>s.date));
   let cells="";for(let i=0;i<lead;i++)cells+=`<div></div>`;
   for(let i=1;i<=dim;i++){const d=m+"-"+String(i).padStart(2,"0"),x=dayData(d,log),fut=d>t;
-    const marks=fut?"":`${trainedOn.has(d)?'<i style="background:var(--accent)"></i>':""}${x.logged&&!x.partial?'<i style="background:var(--eat)"></i>':""}${pT&&x.logged&&x.protein>=pT*0.95?'<i style="background:var(--prot)"></i>':""}`;
+    const marks=fut?"":`${trainedOn.has(d)?'<i style="background:var(--accent)"></i>':""}${x.logged&&!x.partial?'<i style="background:var(--eat)"></i>':""}${x.logged&&x.protein>=protLo(x)?'<i style="background:var(--prot)"></i>':""}`;
     cells+=`<div class="cal-d${d===t?" now":""}${fut?" fut":""}"><span>${i}</span><div>${marks}</div></div>`;}
   const prevM=new Date(y,mo-2,1),nextM=new Date(y,mo,1),ym=dt=>dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0");
-  const foodS=streak(d=>{const x=dayData(d,log);return x.logged&&!x.partial;}),protS=pT?streak(d=>{const x=dayData(d,log);return x.logged&&x.protein>=pT*0.95;}):0;
+  const foodS=streak(d=>{const x=dayData(d,log);return x.logged&&!x.partial;}),protS=streak(d=>{const x=dayData(d,log);return x.logged&&x.protein>=protLo(x);});
   const weeks=new Set([...trainedOn].map(weekStart));let w=weekStart(t);if(!weeks.has(w))w=addDays(w,-7);let wk=0;while(weeks.has(w)&&wk<500){wk++;w=addDays(w,-7);}
   return `<section class="card"><div class="card-head"><h2>Consistency</h2><span class="ico" aria-hidden="true">📅</span></div>
-    <div class="pair" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><small>Training weeks</small><b>${wk}</b><small>in a row</small></div><div class="tile"><small>Food logged</small><b>${foodS}</b><small>days in a row</small></div><div class="tile"><small>Protein hit</small><b>${protS}</b><small>days in a row</small></div></div>
+    <div class="pair" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><small>Training weeks</small><b>${wk}</b><small>in a row</small></div><div class="tile"><small>Food logged</small><b>${foodS}</b><small>days in a row</small></div><div class="tile"><small>Protein in range</small><b>${protS}</b><small>days in a row</small></div></div>
     <div style="display:flex;justify-content:space-between;align-items:center"><button class="cal-nav" data-cal="${ym(prevM)}" aria-label="Previous month">‹</button><b>${new Date(y,mo-1,1).toLocaleDateString("en-AU",{month:"long",year:"numeric"})}</b><button class="cal-nav" data-cal="${ym(nextM)}" aria-label="Next month" ${m>=t.slice(0,7)?"disabled":""}>›</button></div>
     <div class="cal">${"MTWTFSS".split("").map(l=>`<div class="cal-h">${l}</div>`).join("")}${cells}</div>
-    <div class="legend"><span><i class="sw" style="--c:var(--accent);border-radius:50%;width:8px;height:8px"></i>Trained</span><span><i class="sw" style="--c:var(--eat);border-radius:50%;width:8px;height:8px"></i>Food logged</span><span><i class="sw" style="--c:var(--prot);border-radius:50%;width:8px;height:8px"></i>Protein hit</span></div></section>`;
+    <div class="legend"><span><i class="sw" style="--c:var(--accent);border-radius:50%;width:8px;height:8px"></i>Trained</span><span><i class="sw" style="--c:var(--eat);border-radius:50%;width:8px;height:8px"></i>Food logged</span><span><i class="sw" style="--c:var(--prot);border-radius:50%;width:8px;height:8px"></i>Protein in range</span></div></section>`;
 }
 /* ---------- Page ---------- */
 function render(){
@@ -631,7 +644,7 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 window.addEventListener("pageshow",render);
 /* Update check: a Home Screen app can keep showing an old copy of this page for a while after an update.
    This asks GitHub for the latest copy and, if it's newer, reloads once to show it. Stored data isn't touched. */
-const BUILD="2026-12-23-13";
+const BUILD="2026-12-24-1";
 (function(){try{
   fetch(location.pathname+"?check="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"").then(t=>{
     const m=t.match(/const BUILD="([^"]+)"/);

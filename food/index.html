@@ -108,7 +108,7 @@ svg text{fill:var(--muted);font-size:10px}
 <body>
 <div class="wrap">
   <header><h1>Food <span>Log</span></h1><div class="small muted" id="hdr"></div></header>
-  <div class="apps" role="navigation" aria-label="Apps"><a href="../?v=2026-12-23-13">🏋️ Training</a><a href="../food/?v=2026-12-23-13" aria-current="page">🍽️ Food</a><a href="../health/?v=2026-12-23-13">📊 Health</a></div>
+  <div class="apps" role="navigation" aria-label="Apps"><a href="../?v=2026-12-24-1">🏋️ Training</a><a href="../food/?v=2026-12-24-1" aria-current="page">🍽️ Food</a><a href="../health/?v=2026-12-24-1">📊 Health</a></div>
   <main id="app"></main>
 </div>
 <nav><div class="in">
@@ -157,6 +157,16 @@ function shareWeight(kg){
   log.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);tl.settings.weightLog=log;tl.settings.weightKg=kg;
   try{localStorage.setItem(TL_KEY,JSON.stringify(tl));}catch(e){}
 }
+// Daily ranges, from published guidance: protein 1.6 to 2.2 g per kg of body weight (Morton et al. 2018 review of
+// protein for strength training), energy within 5% either side of your kJ target, carbs 45 to 65% and fat 20 to 35%
+// of energy (Australian NHMRC ranges), fibre at least 30 g (25 g for women). Saved targets are kept as they are.
+function rangesFor(T,w,sex,extraKj){
+  const kj=(+T.kj||0)+(extraKj||0),r50=v=>Math.round(v/50)*50;
+  const p=w>0?[Math.round(w*1.6),Math.round(w*2.2)]:[Math.round((+T.protein||0)*0.85),Math.round((+T.protein||0)*1.1)];
+  return {kj:[r50(kj*0.95),r50(kj*1.05)],protein:p,carbs:[Math.round(kj*0.45/17),Math.round(kj*0.65/17)],fat:[Math.round(kj*0.20/37),Math.round(kj*0.35/37)],fibre:[sex==="female"?25:30,null]};
+}
+function rangeText(r,unit){return r[1]==null?`${Math.round(r[0]).toLocaleString("en-AU")}+ ${unit}`:`${Math.round(r[0]).toLocaleString("en-AU")}–${Math.round(r[1]).toLocaleString("en-AU")} ${unit}`;}
+function myRanges(extraKj){const P=db.settings.profile||{};return rangesFor(db.settings.targets,tlWeight()||+P.weightKg||0,P.sex,extraKj);}
 function tlWeight(){const tl=trainingLog();return tl&&tl.settings&&+tl.settings.weightKg||0;}
 
 /* ---------- Starter foods (approximate values per serving, Australian servings) ---------- */
@@ -568,17 +578,22 @@ function render(){
 /* ---------- Today ---------- */
 function renderToday(){
   const d=view.date, list=db.entries.filter(e=>e.date===d), t=sum(list), T=db.settings.targets;
-  const ex=exerciseKj(d), target=T.kj+(db.settings.addExercise?ex:0), left=target-t.kj;
+  const ex=exerciseKj(d), R=myRanges(db.settings.addExercise?ex:0), [lo,hi]=R.kj;
   $("#hdr").textContent="";
   const pct=(v,m)=>Math.min(100,m?v/m*100:0);
-  const macro=(lbl,col,v,m,unit="g")=>`<div class="macro"><div class="spread"><span><i class="dot" style="background:${col}"></i>${lbl}</span><span><b>${r0(v)}</b> / ${r0(m)} ${unit}</span></div><div class="bar${v>m*1.1&&lbl!=="Protein"&&lbl!=="Fibre"?" over":""}"><i style="width:${pct(v,m)}%;background:${col}"></i></div></div>`;
+  // Bars run to the top of the range, with a mark at the bottom of the range.
+  const rbar=(v,r,col,over)=>{const top=r[1]||r[0]*1.3;return `<div class="bar${over?" over":""}" style="position:relative"><i style="width:${pct(v,top)}%;background:${col}"></i><b style="position:absolute;top:0;bottom:0;left:${pct(r[0],top)}%;width:2px;background:var(--ink);opacity:.45"></b></div>`;};
+  const macro=(lbl,col,v,r,unit="g")=>{const over=r[1]!=null&&v>r[1]&&(lbl==="Carbs"||lbl==="Fat"),inR=v>=r[0]&&(r[1]==null||v<=r[1]);
+    return `<div class="macro"><div class="spread"><span><i class="dot" style="background:${col}"></i>${lbl}</span><span><b>${r0(v)}</b> / ${rangeText(r,unit)}${inR?" ✓":""}</span></div>${rbar(v,r,col,over)}</div>`;};
   let html=`<div class="spread" style="margin-top:4px"><button class="ghost" onclick="view.date=addDays(view.date,-1);render()" aria-label="Previous day">‹</button><h2 style="margin:0">${niceDate(d)}</h2><button class="ghost" onclick="view.date=addDays(view.date,1);render()" aria-label="Next day" ${d>=today()?"disabled":""}>›</button></div>`;
   html+=moveNote();
-  if(!db.settings.targetsSet)html+=`<div class="note">Your targets are placeholders. <a href="#settings" style="color:inherit;font-weight:700">Set your targets</a> so the numbers mean something.</div>`;
-  html+=`<section class="card"><div class="spread"><div><div class="muted small">${left>=0?"Left today":"Over target"}</div><div class="big" style="color:${left<0?"var(--crit)":"inherit"}">${fmt(Math.abs(left))} kJ</div>${db.settings.showKcal?`<div class="muted small">${fmt(kcal(Math.abs(left)))} Cal</div>`:""}</div>
-    <div style="text-align:right" class="small"><div><b>${fmt(t.kj)}</b> eaten</div><div class="muted">of ${fmt(target)} kJ</div>${ex?`<div class="muted">${fmt(ex)} kJ trained${db.settings.addExercise?" (added)":""}</div>`:""}</div></div>
-    <div class="bar${left<0?" over":""}" style="margin-top:10px;height:14px"><i style="width:${pct(t.kj,target)}%"></i></div>
-    ${macro("Protein","var(--p)",t.protein,T.protein)}${macro("Carbs","var(--c)",t.carbs,T.carbs)}${macro("Fat","var(--f)",t.fat,T.fat)}${macro("Fibre","var(--fb)",t.fibre,T.fibre)}</section>`;
+  if(!db.settings.targetsSet)html+=`<div class="note">Your kJ target is a placeholder. <a href="#settings" style="color:inherit;font-weight:700">Set your targets</a> so the ranges mean something.</div>`;
+  const state=t.kj<lo?"under":t.kj>hi?"over":"in";
+  const head=state==="under"?["Left today",`${fmt(lo-t.kj)}–${fmt(hi-t.kj)} kJ`,lo-t.kj]:state==="over"?["Over your range",`${fmt(t.kj-hi)} kJ`,t.kj-hi]:["In your range today","✓ "+fmt(t.kj)+" kJ",0];
+  html+=`<section class="card"><div class="spread"><div><div class="muted small">${head[0]}</div><div class="big" style="font-size:${state==="under"?"28px":"34px"};color:${state==="over"?"var(--crit)":state==="in"?"var(--accent)":"inherit"}">${head[1]}</div></div>
+    <div style="text-align:right" class="small"><div><b>${fmt(t.kj)}</b> eaten</div><div class="muted">range ${rangeText(R.kj,"kJ")}</div>${ex?`<div class="muted">${fmt(ex)} kJ trained${db.settings.addExercise?" (added)":""}</div>`:""}</div></div>
+    <div style="margin-top:10px">${rbar(t.kj,R.kj,"var(--accent)",state==="over")}</div>
+    ${macro("Protein","var(--p)",t.protein,R.protein)}${macro("Carbs","var(--c)",t.carbs,R.carbs)}${macro("Fat","var(--f)",t.fat,R.fat)}${macro("Fibre","var(--fb)",t.fibre,R.fibre)}</section>`;
   for(const m of MEALS){
     const ml=list.filter(e=>e.meal===m).sort((a,b)=>(a.ts||0)-(b.ts||0)), ms=sum(ml);
     html+=`<section class="card"><div class="meal-h"><h3>${m} ${ml.length?`<span class="muted small" style="font-weight:500">· ${fmt(ms.kj)} kJ · ${r0(ms.protein)} g protein</span>`:""}</h3><button class="ghost" style="color:var(--accent)" onclick="startAdd('${m}')">＋ Add</button></div>`;
@@ -814,8 +829,17 @@ function renderHistory(){
 function renderSettings(){
   $("#hdr").textContent="";
   const S=db.settings,T=S.targets,P=S.profile,key=apiKey(),w=tlWeight()||P.weightKg||"";
-  let html=(moveFirst()?moveCard():"")+`<section class="card"><h2>Daily targets</h2>
-  <div class="grid2"><label>Energy (kJ)<input id="t-kj" class="num-in" type="number" inputmode="numeric" value="${r0(T.kj)}"></label><label>Protein (g)<input id="t-p" class="num-in" type="number" inputmode="numeric" value="${r0(T.protein)}"></label>
+  const R=myRanges(0),wt=tlWeight()||+P.weightKg||0;
+  let html=(moveFirst()?moveCard():"")+`<section class="card"><h2>Your daily ranges</h2>
+  <div class="small" style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin-top:6px">
+    <b>Energy</b><span>${rangeText(R.kj,"kJ")} <span class="muted">(5% either side of your kJ target)</span></span>
+    <b>Protein</b><span>${rangeText(R.protein,"g")} <span class="muted">${wt?`(1.6 to 2.2 g per kg at ${wt} kg)`:"(add your weight in Training for a weight-based range)"}</span></span>
+    <b>Carbs</b><span>${rangeText(R.carbs,"g")} <span class="muted">(45 to 65% of energy)</span></span>
+    <b>Fat</b><span>${rangeText(R.fat,"g")} <span class="muted">(20 to 35% of energy)</span></span>
+    <b>Fibre</b><span>${rangeText(R.fibre,"g")} <span class="muted">(daily minimum)</span></span></div>
+  <p class="small muted" style="margin-top:8px">Protein counts as on track once you reach the bottom of the range. The protein range follows your body weight from Training, and the other ranges follow the kJ target below.</p></section>
+  <section class="card"><h2>Daily targets</h2>
+  <div class="grid2"><label>Energy (kJ)<input id="t-kj" class="num-in" type="number" inputmode="numeric" value="${r0(T.kj)}"></label><label>Protein (g, used only without a weight)<input id="t-p" class="num-in" type="number" inputmode="numeric" value="${r0(T.protein)}"></label>
   <label>Carbs (g)<input id="t-c" class="num-in" type="number" inputmode="numeric" value="${r0(T.carbs)}"></label><label>Fat (g)<input id="t-f" class="num-in" type="number" inputmode="numeric" value="${r0(T.fat)}"></label>
   <label>Fibre (g)<input id="t-fb" class="num-in" type="number" inputmode="numeric" value="${r0(T.fibre)}"></label></div>
   <button class="primary full" style="margin-top:12px" onclick="saveTargets()">Save targets</button></section>
@@ -854,7 +878,7 @@ function calcTargets(){
   const kj=Math.round(bmr*act*(1+goal)*4.184/50)*50;
   const protein=Math.round(w*(goal<0?2.0:1.8)), fat=Math.round(kj*0.25/37), carbs=Math.max(0,Math.round((kj-protein*17-fat*37)/17));
   $("#t-kj").value=kj;$("#t-p").value=protein;$("#t-c").value=carbs;$("#t-f").value=fat;$("#t-fb").value=sex==="male"?30:25;save();
-  $("#calc-out").innerHTML=`<div class="ok">Filled in above: ${fmt(kj)} kJ, ${protein} g protein, ${carbs} g carbs, ${fat} g fat. Tap Save targets to keep them.</div>`;
+  $("#calc-out").innerHTML=`<div class="ok">Filled in above: ${fmt(kj)} kJ, ${protein} g protein, ${carbs} g carbs, ${fat} g fat. Tap Save targets to keep them. Your daily ranges are worked out from these.</div>`;
   document.querySelector("#t-kj").scrollIntoView({behavior:"smooth",block:"center"});
 }
 function saveKey(){const k=$("#k-key").value.trim();if(k){if(!/^sk-ant-/.test(k)&&!confirm("That doesn't look like a Claude API key (they start with sk-ant-). Save it anyway?"))return;localStorage.setItem(API_KEY,k);}db.settings.model=$("#k-model").value;save();toast(k?"Key saved on this phone":"Saved");renderSettings();}
@@ -927,7 +951,7 @@ function pasteMove(){
 
 /* Update check: a Home Screen app can keep showing an old copy of this page for a while after an update.
    This asks GitHub for the latest copy and, if it's newer, reloads once to show it. Stored data isn't touched. */
-const BUILD="2026-12-23-13";
+const BUILD="2026-12-24-1";
 (function(){try{
   fetch(location.pathname+"?check="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"").then(t=>{
     const m=t.match(/const BUILD="([^"]+)"/);
